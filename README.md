@@ -9,7 +9,7 @@ vuelve injusto.
 | Divide y vencerás | **BSP** (Binary Space Partitioning) | Parte el mapa y pone una sala por zona | `BSP.kt` |
 | Voraz | **Kruskal + Union-Find** (aristas ordenadas con **Merge Sort**) | Conecta las salas con pasillos (MST + unos ciclos) | `Kruskal.kt`, `MergeSort.kt` |
 | Grafos | **Dijkstra** con terreno | IA del monstruo, "Ver ruta", ubicar salida y monstruo | `Dijkstra.kt` |
-| Programación dinámica | **Mochila 0/1** | Elegir qué tesoros sacar de la mazmorra | `Knapsack.kt` |
+| Programación dinámica | **Mochila 0/1** | Óptimo en retrospectiva de los tesoros que viste, contra lo que te llevaste | `Knapsack.kt` |
 
 ## 👥 Asignación de algoritmos por integrante
 
@@ -33,12 +33,17 @@ vuelve injusto.
    - si **tú** entras al lodo, el monstruo hace 3 movimientos; al agua, 5;
    - si **el monstruo** entra al lodo, queda atascado 2 turnos más; al agua, 4 (punto gris).
    Úsalo a tu favor: si el monstruo tiene que cruzar agua para alcanzarte, te regala turnos.
-5. Hay **tesoros** (rombos dorados) con peso y valor, uno por sala. Desviarte por ellos cuesta
-   turnos.
+5. La **mochila aguanta W** desde el inicio (arriba: "🎒 peso 7/15 · valor 25"). En tu ruta a la
+   salida hay **4 o 5 tesoros** (rombos dorados) con peso y valor: más de los que caben. Si un
+   tesoro cabe, se recoge solo al pisarlo; si **no cabe**, se abre **"¿llevar o soltar?"**:
+   marcas qué te llevas y lo demás **queda en el suelo** de esa celda (puedes volver por ello).
+   Mientras decides, el monstruo no se mueve. Las demás salas tienen un tesoro cada una, a
+   propósito lejos de la ruta: desviarte por ellos cuesta turnos.
 6. **💡 Ver ruta**: 3 usos por partida; cada uso muestra durante 5 movimientos la ruta más
    barata a la salida.
-7. Al escapar, la mochila solo aguanta **W**: eliges con casillas qué tesoros llevarte y el
-   juego compara tu elección con el **óptimo (DP)** y con el **voraz**, y muestra la tabla.
+7. Al escapar, la **DP** calcula el **óptimo en retrospectiva** sobre todos los tesoros que
+   viste, con la misma W, y lo compara con lo que te llevaste y con el **voraz**; muestra la
+   tabla. Tú decidiste sin conocer el futuro; la DP, mirando hacia atrás, encuentra el óptimo.
 8. **🎬 Modo algoritmo**: anima cómo se generó el mapa (cortes del BSP, Kruskal con los colores
    de Union-Find, aristas extra y la expansión de Dijkstra).
 
@@ -135,10 +140,29 @@ sigue su ruta gana **500/500**. En 73 mapas el monstruo no necesita dormir; en p
 
 ## 4. Mochila 0/1 — Programación dinámica (`Knapsack.kt`)
 
-**Rol:** al escapar, elegir qué tesoros llevar con capacidad W. W se fija al llegar a la
-salida, entre el 30 % y el 70 % del peso **recogido** (así nunca cabe todo y hay que elegir), y
-dentro de ese rango se prefiere una W donde el voraz no llegue al óptimo, para mostrar por qué
-hace falta la DP (`Knapsack.chooseCapacity`).
+**Rol:** la mochila aguanta W durante toda la partida y el jugador decide sobre la marcha qué
+llevar y qué soltar. Al escapar, la DP calcula el **óptimo en retrospectiva** sobre todo lo que
+vio y lo compara con lo que se llevó y con el voraz.
+
+- **W fija y visible:** `Knapsack.capacityFor` = 3 · (peso mediano de los tesoros del mapa),
+  con la mediana sacada con nuestro Merge Sort, y nunca menor que el tesoro más pesado (todo
+  tesoro cabe solo). Así caben **unos 3 tesoros** típicos. Mediana y no promedio para que un
+  tesoro muy pesado no infle W.
+- **Tesoros en la ruta:** la ruta óptima a la salida (sin las 2 primeras celdas ni la salida)
+  se parte en 4 o 5 tramos iguales y en cada uno va un tesoro en una celda al azar (con la
+  semilla). Como están **sobre** la ruta no hay que desviarse, así que el balance del monstruo
+  no cambia. En 200 semillas: 200/200 tienen 4–5 tesoros junto a la ruta y en 191/200 no
+  caben todos en W. Cada sala lejos de la ruta tiene además un tesoro (a más de 2 pasos de ella).
+- **Peso 2–7, valor = 2·peso + (0..8):** los livianos rinden más por kilo y los pesados valen
+  más en total, así que lo más valioso no siempre es obvio.
+- **Llevar o soltar:** si todo lo de la celda cabe, se recoge solo (no hay nada que decidir y no
+  interrumpe el juego). Si no, el diálogo muestra la mochila y lo nuevo con casillas; lo que no
+  se marca **queda en el suelo** de esa celda (`DungeonGenerator.rearrange`) y se puede volver a
+  recoger. El diálogo no gasta turnos.
+- **Vistos:** el mapa se ve entero, así que "ver" un tesoro es pasar a 2 pasos o menos de él
+  (BFS corto que no atraviesa paredes): lo que se podía agarrar con un desvío corto. Esa lista
+  (`seen`) es la entrada de la DP al salir. Puede pasar que tú o el voraz coincidan con el
+  óptimo: no se fuerza.
 
 ```
 dp[0][w] = 0
@@ -148,7 +172,7 @@ dp[i][w] = max(dp[i−1][w], dp[i−1][w − peso_i] + valor_i)  si no
 
 **Reconstrucción:** desde (n, W) hacia arriba; si dp[i][w] ≠ dp[i−1][w], el ítem i se tomó y se
 resta su peso. **Complejidad: O(n·W)** tiempo y espacio (es pseudo-polinomial: depende del
-valor de W). En el juego n ≤ 11 y W ≤ 34 (11 tesoros de peso ≤ 7).
+valor de W). En el juego n suele ser 5–8 tesoros vistos y W ≤ 21 (3 · 7): unas pocas centenas de celdas.
 
 **Alternativas descartadas:**
 - **Fuerza bruta** O(2ⁿ·n): correcta pero exponencial. Se usa en las pruebas para validar la DP.
@@ -170,7 +194,7 @@ app/src/main/java/com/example/dungeonalgorithm/
 ├── Knapsack.kt          Mochila 0/1: tabla, reconstrucción y voraz
 ├── DungeonGenerator.kt  Motor: genera el mapa y aplica las reglas de turno
 ├── MainActivity.kt      Pantalla del juego (Compose)
-├── KnapsackDialogs.kt   Elegir tesoros y comparar con DP/voraz (con la tabla)
+├── KnapsackDialogs.kt   "¿Llevar o soltar?" y resultado final (DP/voraz, con la tabla)
 └── AlgorithmMode.kt     Modo algoritmo (animación paso a paso)
 app/src/test/.../AlgoritmosTest.kt   Pruebas unitarias JVM
 ```
@@ -194,4 +218,5 @@ Si no hay Java en el PATH, se puede usar el JDK de Android Studio:
 | Kruskal + Union-Find | 1 vez por mapa | O(E log E), α(n) por find/union |
 | Dijkstra | cada turno del monstruo, Ver ruta, generación | O(V log V) |
 | Ubicar al monstruo | 1 vez por mapa | O(K · V log V), K = candidatos |
-| Mochila 0/1 | al ganar | O(n·W) |
+| W de la mochila (mediana con Merge Sort) | 1 vez por mapa | O(n log n) |
+| Mochila 0/1 (óptimo en retrospectiva) | al ganar | O(n·W) |

@@ -18,15 +18,16 @@ Este es un resumen corto de qué se corrigió y por qué. El detalle de cada alg
 | 9 | El mapa podía no redibujarse al moverse (bug de Compose) | Contador `version` que Compose sí observa | El grid era un arreglo que Compose no ve |
 | 10 | — | **Mochila 0/1 (DP)**: tesoros con peso y valor; al ganar eliges qué llevar y se compara con el óptimo y con el voraz. W se fija al salir según lo recogido, para que nunca quepa todo | Cuarta técnica del curso con rol real |
 | 11 | — | **Modo algoritmo**: animación de BSP, Kruskal (colores de Union-Find), aristas extra y Dijkstra | Para la exposición |
+| 12 | W se elegía **al salir** (30–70 % de lo recogido, buscando una W donde fallara el voraz) y los tesoros se recogían sin límite | **W fija desde el inicio** (3 · peso mediano, caben unos 3) y visible; 4–5 tesoros **sobre la ruta óptima**; si uno no cabe, diálogo **"¿llevar o soltar?"** y lo soltado queda en el suelo; al salir, la DP da el **óptimo en retrospectiva** de lo que viste | La mochila es parte del juego y no un examen aparte; la capacidad ya no la impone el juego a conveniencia |
 
 Otros arreglos: el grid ya no mezcla terreno y personajes (antes el monstruo podía tapar la
 salida), y el mapa se genera antes del primer dibujo.
 
 ## Pruebas
 
-`./gradlew testDebugUnitTest` corre 27 pruebas (BSP, Merge Sort, Kruskal, Dijkstra con pesos
+`./gradlew testDebugUnitTest` corre 32 pruebas (BSP, Merge Sort, Kruskal, Dijkstra con pesos
 contra una referencia, terreno, salida, balance en 500 mapas, mochila contra fuerza bruta,
-tesoros y modo algoritmo).
+W fija, tesoros en la ruta, soltar tesoros, óptimo en retrospectiva y modo algoritmo).
 
 ## Quién explica qué
 

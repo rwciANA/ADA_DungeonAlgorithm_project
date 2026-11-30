@@ -28,7 +28,7 @@ app/src/main/java/com/example/dungeonalgorithm/
 ├── Knapsack.kt          ALGORITMO 4: mochila 0/1 (tabla, reconstrucción, voraz)
 ├── DungeonGenerator.kt  Motor: genera el mapa y aplica las reglas de cada turno
 ├── MainActivity.kt      Pantalla del juego (Compose): mapa, leyenda, D-pad, botones
-├── KnapsackDialogs.kt   Diálogos al ganar: elegir tesoros y comparar DP / voraz
+├── KnapsackDialogs.kt   "¿Llevar o soltar?" (en la partida) y resultado DP / voraz (al ganar)
 └── AlgorithmMode.kt     Modo algoritmo: animación paso a paso de la generación
 app/src/test/java/com/example/dungeonalgorithm/AlgoritmosTest.kt   Pruebas
 ```
@@ -47,7 +47,7 @@ app/src/test/java/com/example/dungeonalgorithm/AlgoritmosTest.kt   Pruebas
 6. Dijkstra.run(jugador)     → distancia real a todas las celdas (fromPlayer)
    farthestFloorCell()       → salida en la celda de suelo más lejana
 7. placeEnemy()              → enemigo lejos y con holgura; calcula cuántos turnos duerme
-8. placeTreasures()          → un tesoro por sala (menos la inicial) y capacidad W
+8. placeTreasures()          → 4–5 tesoros sobre la ruta óptima + uno por sala lejos de ella; W fija
 ```
 
 Todo usa la misma semilla (`rng`): **misma semilla = mismo mapa**.
@@ -151,10 +151,27 @@ dp[i][w] = dp[i−1][w]                                  si peso_i > w
 reconstruir: desde (n, W); si dp[i][w] ≠ dp[i−1][w] → se tomó i, w −= peso_i
 ```
 
-- **Tesoros:** uno por sala (menos la inicial), peso 1–7, valor 2–15. W se fija al escapar: 30–70 % del peso recogido, prefiriendo una W donde el voraz falla.
-  Se recogen al pisarlos.
-- **Al ganar:** `KnapsackChoiceDialog` (checkboxes; no deja pasar W) → `KnapsackResultDialog`
-  (tu valor vs. óptimo DP vs. voraz, y la tabla dp con la reconstrucción resaltada).
+- **W fija desde el inicio** (`Knapsack.capacityFor`): W = 3 · peso mediano de los tesoros del
+  mapa (mediana con Merge Sort), y W ≥ el más pesado. Caben unos 3 tesoros. Se ve arriba:
+  "🎒 peso 7/15 · valor 25". **Antes** W se elegía al salir buscando una W donde fallara el
+  voraz (`chooseCapacity`): se sentía forzado y se eliminó.
+- **Tesoros** (`placeTreasures`): la ruta óptima (sin 2 primeras celdas ni salida) se parte en
+  k = 4 o 5 tramos y va un tesoro en una celda al azar de cada tramo. Sobre la ruta = no hay
+  desvío = el balance del monstruo no cambia (la prueba de 500 semillas sigue en 500/500).
+  Además, un tesoro por sala lejos de la ruta (> 2 pasos). Peso 2–7, valor 2·peso + (0..8).
+  Nombres únicos. Todo con la semilla.
+- **Llevar o soltar:** al pisar una celda con tesoros, si todo cabe se recoge solo (decisión de
+  jugabilidad: no se interrumpe cuando no hay nada que decidir). Si no cabe, `pending` se llena y
+  `KnapsackSwapDialog` muestra la mochila + lo nuevo con casillas (no deja pasar W). Confirmar
+  llama a `rearrange(keep)`: lo no marcado **queda en el suelo** de esa celda (puede haber varios
+  tesoros por celda) y se puede volver a recoger. "Dejar lo nuevo" = quedarse como estaba.
+  Mientras el diálogo está abierto el D-pad no hace nada: el monstruo no se mueve.
+- **Vistos (`seen`):** el mapa se ve entero, así que "vio" = pasó a ≤ 2 pasos (BFS que no cruza
+  paredes). Es lo que se podía agarrar con un desvío corto.
+- **Al ganar:** `KnapsackResultDialog` con los vistos y la misma W: lo que te llevaste vs. el
+  **óptimo en retrospectiva** (DP) vs. el voraz, y la tabla dp con la reconstrucción resaltada.
+  Mensaje: "tú decidiste sin conocer el futuro; la DP, mirando hacia atrás, encuentra el óptimo".
+  Si tú o el voraz coinciden con el óptimo, se muestra tal cual (no se fuerza que el voraz falle).
 - **Voraz** (`Knapsack.greedy`): ordena por valor/peso (Merge Sort, comparando v₁·w₂ con v₂·w₁
   para no usar decimales) y mete lo que quepa. Falla en la 0/1: W = 10, Corona (6, 30) y dos
   Gemas (5, 20) → voraz 30, óptimo 40.
@@ -170,7 +187,8 @@ reconstruir: desde (n, W); si dp[i][w] ≠ dp[i−1][w] → se tomó i, w −= p
   Antes, al mover al jugador, el Canvas podía no actualizarse. El mapa se genera dentro de
   `remember` (antes se generaba en un `LaunchedEffect`, después del primer dibujo).
 - **Ver ruta:** 3 usos (`MAX_HINTS`); cada uno dura 5 movimientos (`HINT_TURNS`).
-- **Mensajes:** turnos perdidos en lodo/agua, tesoro recogido, monstruo dormido/atascado.
+- **Mensajes:** turnos perdidos en lodo/agua, tesoro recogido o que no cabe, monstruo
+  dormido/atascado. Arriba, siempre: "🎒 peso X/W · valor V".
 - **Modo algoritmo** (`AlgorithmMode.kt`): `AlgorithmTrace.build` arma los pasos (cortes del BSP,
   salas, aristas de Kruskal con los componentes de Union-Find, extras y visitas de Dijkstra) y
   `AlgorithmModeView` los anima con un texto que explica cada uno.
@@ -188,8 +206,8 @@ reconstruir: desde (n, W); si dp[i][w] ≠ dp[i−1][w] → se tomó i, w −= p
 | Terreno | El enemigo pierde 4 turnos en el agua; el jugador en lodo da 3 movimientos; hay lodo/agua y el mapa sigue conectado |
 | Salida | Está a la máxima distancia real (contra una referencia) |
 | Balance | 500 semillas: el enemigo empieza lejos y el jugador gana siguiendo su ruta; quieto, pierde |
-| Mochila | DP = fuerza bruta 2ⁿ en 300 casos; tabla a mano; caso donde el voraz falla |
-| Tesoros | Uno por sala, sin pisar salida/enemigo/jugador; se recogen al pisarlos |
+| Mochila | DP = fuerza bruta 2ⁿ en 300 casos; tabla a mano; caso donde el voraz falla; W = 3·mediana (≈ 3 tesoros en 200 mapas); DP en retrospectiva = fuerza bruta jugando 200 mapas |
+| Tesoros | 4–5 junto a la ruta en ≥ 90 % de 200 semillas (hoy 200/200) y no caben todos (191/200); reproducibles; se recogen al pisarlos; soltar los deja en el suelo y respeta W |
 | Modo algoritmo | La traza coincide con el generador (cortes, MST, extras, costo) |
 
 ```bash
@@ -208,5 +226,7 @@ reconstruir: desde (n, W); si dp[i][w] ≠ dp[i−1][w] → se tomó i, w −= p
 3. **Johan (Dijkstra):** "El lodo cuesta 3 turnos y el agua 5. El monstruo sigue la ruta de menor
    costo; BFS no sirve porque minimiza pasos, no costo. También ubicamos la salida y el monstruo
    con Dijkstra y probamos en 500 mapas que siempre se puede ganar."
-4. **Elkin (Mochila):** "Al escapar la mochila aguanta W. La DP llena la tabla O(n·W) y reconstruye
-   la selección óptima; el voraz por valor/peso puede fallar y el juego lo muestra."
+4. **Elkin (Mochila):** "La mochila aguanta W desde el inicio, unos 3 tesoros, y en tu ruta hay 4 o
+   5: tienes que decidir qué soltar sin saber qué viene. Al salir, la DP llena la tabla O(n·W)
+   con todo lo que viste y reconstruye el óptimo en retrospectiva; lo comparamos con lo tuyo y
+   con el voraz por valor/peso, que puede fallar."
