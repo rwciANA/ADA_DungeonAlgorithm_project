@@ -5,10 +5,11 @@ package com.example.dungeonalgorithm
  * ALGORITMO 4: MOCHILA 0/1 — PROGRAMACIÓN DINÁMICA
  * ======================================================
  * Propósito en el juego:
- *   Durante la partida el jugador recoge tesoros (cada uno con peso y valor).
- *   Al escapar, la mochila solo aguanta W de peso: hay que elegir qué llevarse.
- *   El juego compara la elección del jugador con:
- *     - el ÓPTIMO de la programación dinámica (tabla clásica O(n·W)), y
+ *   La mochila aguanta W de peso desde el inicio (W fija, ver [Knapsack.capacityFor]).
+ *   Durante la partida el jugador va decidiendo qué llevar y qué soltar SIN conocer los
+ *   tesoros que vienen después. Al escapar, el juego compara lo que se llevó con:
+ *     - el ÓPTIMO EN RETROSPECTIVA de la programación dinámica (tabla clásica O(n·W))
+ *       sobre todos los tesoros que el jugador vio o tocó, con la misma W, y
  *     - el VORAZ por valor/peso, que parece razonable pero puede fallar.
  *
  * Recurrencia (i = cuántos ítems se consideran, w = capacidad disponible):
@@ -23,7 +24,7 @@ package com.example.dungeonalgorithm
  * Complejidad:
  *   Tiempo O(n·W), espacio O(n·W) (se guarda la tabla completa para reconstruir y mostrarla).
  *   Es pseudo-polinomial: depende del VALOR de W, no de su tamaño en bits. Para el juego
- *   (n ≤ 12, W ≤ 40) son unas 500 celdas. La fuerza bruta sería O(2^n · n).
+ *   (n ≤ ~12 tesoros vistos, W ≈ 6–21) son a lo más unas 300 celdas. La fuerza bruta sería O(2^n · n).
  */
 
 /** Un objeto para la mochila. */
@@ -100,28 +101,21 @@ object Knapsack {
     }
 
     /**
-     * Capacidad W de la mochila al escapar, según lo que el jugador recogió.
+     * Capacidad W de la mochila, FIJA desde el inicio de la partida y visible.
      *
-     * Si W fuera mayor o igual al peso recogido, todo cabría y no habría nada que elegir
-     * (el voraz y la DP darían lo mismo siempre). Por eso W va entre el 30 % y el 70 % del
-     * peso recogido, y dentro de ese rango se prefiere una W donde el voraz NO llegue al
-     * óptimo, para que la comparación muestre por qué hace falta la DP. Si no existe
-     * ninguna (pasa con pocos tesoros), se usa la mitad.
+     * Se calcula con los pesos de todos los tesoros del mapa para que quepan "unos 3":
+     *   W = 3 · (peso mediano)
+     * La mediana se saca ordenando los pesos con nuestro Merge Sort. Se usa la mediana y no
+     * el promedio para que un tesoro muy pesado no infle W. Además W >= el peso más grande,
+     * así cualquier tesoro cabe solo (siempre se puede elegir llevarlo).
      *
-     * Costo: a lo más ~0,4·P valores de W, cada uno con una DP O(n·W): instantáneo.
+     * Costo: O(n log n) por el ordenamiento.
      */
-    fun chooseCapacity(items: List<KnapsackItem>): Int {
-        val total = items.sumOf { it.weight }
-        if (items.size < 2) return total  // con 0 o 1 tesoro no hay decisión posible
-        val lightest = items.minOf { it.weight }
-        val low = maxOf(lightest, total * 30 / 100)
-        val high = maxOf(low, minOf(total - 1, total * 70 / 100))
-        val half = maxOf(low, minOf(high, total / 2))
-        val greedyFails = (low..high).filter { w ->
-            greedy(items, w).totalValue < solve(items, w).best.totalValue
-        }
-        // la W donde falla el voraz más cercana a la mitad; si no hay, la mitad
-        return greedyFails.minByOrNull { kotlin.math.abs(it - half) } ?: half
+    fun capacityFor(items: List<KnapsackItem>): Int {
+        if (items.isEmpty()) return 0
+        val weights = MergeSort.sort(items.map { it.weight }, naturalOrder())
+        val median = weights[weights.size / 2]
+        return maxOf(3 * median, weights.last())
     }
 
     fun selectionOf(items: List<KnapsackItem>, indices: List<Int>) = KnapsackSelection(

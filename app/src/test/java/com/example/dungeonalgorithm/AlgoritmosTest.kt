@@ -394,7 +394,7 @@ class AlgoritmosTest {
             val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
             d.generate()
             assertEquals("semilla $seed", d.rooms.size - 1, d.treasures.size)
-            assertEquals(0, d.capacity)  // W se fija recién al escapar
+            assertTrue(d.capacity > 0)  // W fija desde el inicio
             val celdas = d.treasures.map { it.cell }
             assertEquals(celdas.size, celdas.toSet().size)
             assertTrue(celdas.none { it == d.exitPos || it == d.enemyPos || it == d.playerPos || d.isWall(it) })
@@ -459,25 +459,26 @@ class AlgoritmosTest {
     }
 
     @Test
-    fun mochila_capacidadObligaAElegirYPrefiereDondeFallaElVoraz() {
-        // caso clásico: con W = 4 el voraz toma la corona (30) y pierde contra cáliz + espada (36)
-        val clasico = listOf(KnapsackItem("corona", 3, 30), KnapsackItem("cáliz", 2, 18), KnapsackItem("espada", 2, 18))
-        val w = Knapsack.chooseCapacity(clasico)
-        assertTrue(Knapsack.greedy(clasico, w).totalValue < Knapsack.solve(clasico, w).best.totalValue)
+    fun mochila_capacidadFijaParaUnosTresTesoros() {
+        // W = 3 · peso mediano (y nunca menor que el tesoro más pesado)
+        val items = listOf(KnapsackItem("a", 2, 5), KnapsackItem("b", 4, 9), KnapsackItem("c", 5, 12),
+            KnapsackItem("d", 3, 7), KnapsackItem("e", 7, 16))
+        assertEquals(12, Knapsack.capacityFor(items))  // pesos 2 3 4 5 7 → mediana 4
+        assertEquals(7, Knapsack.capacityFor(listOf(KnapsackItem("x", 2, 1), KnapsackItem("y", 2, 1), KnapsackItem("z", 7, 1))))
+        assertEquals(0, Knapsack.capacityFor(emptyList()))
 
-        val rnd = Random(7)
-        repeat(500) {
-            val items = List(rnd.nextInt(2, 9)) { i -> KnapsackItem("t$i", rnd.nextInt(1, 8), rnd.nextInt(2, 16)) }
-            val total = items.sumOf { it.weight }
-            val cap = Knapsack.chooseCapacity(items)
-            assertTrue("no todo cabe", cap < total)
-            assertTrue("algo cabe", items.any { it.weight <= cap })
-            // si en el rango 30–70 % existe una W donde el voraz falla, la elegida debe ser una de esas
-            val low = maxOf(items.minOf { it.weight }, total * 30 / 100)
-            val high = maxOf(low, minOf(total - 1, total * 70 / 100))
-            val existe = (low..high).any { Knapsack.greedy(items, it).totalValue < Knapsack.solve(items, it).best.totalValue }
-            if (existe) assertTrue(Knapsack.greedy(items, cap).totalValue < Knapsack.solve(items, cap).best.totalValue)
+        var tesorosQueCaben = 0.0
+        for (seed in 1L..200L) {
+            val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
+            d.generate()
+            val pesos = d.treasures.map { it.item.weight }.sorted()
+            assertEquals("semilla $seed", Knapsack.capacityFor(d.treasures.map { it.item }), d.capacity)
+            assertTrue("semilla $seed: algún tesoro no cabe solo", pesos.last() <= d.capacity)
+            assertTrue("semilla $seed: no caben los 3 más livianos", pesos.take(3).sum() <= d.capacity)
+            tesorosQueCaben += d.capacity.toDouble() / pesos.average()
         }
-        assertEquals(5, Knapsack.chooseCapacity(listOf(KnapsackItem("único", 5, 9))))
+        // en promedio W equivale a unos 3 tesoros de peso típico
+        val promedio = tesorosQueCaben / 200
+        assertTrue("W ≈ $promedio tesoros", promedio in 2.5..3.6)
     }
 }
