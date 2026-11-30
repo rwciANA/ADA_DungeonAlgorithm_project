@@ -33,7 +33,7 @@ vuelve injusto.
    - si **tú** entras al lodo, el monstruo hace 3 movimientos; al agua, 5;
    - si **el monstruo** entra al lodo, queda atascado 2 turnos más; al agua, 4 (punto gris).
    Úsalo a tu favor: si el monstruo tiene que cruzar agua para alcanzarte, te regala turnos.
-5. La **mochila aguanta W** desde el inicio (arriba: "🎒 peso 7/15 · valor 25"). En tu ruta a la
+5. La **mochila aguanta W** desde el inicio (arriba, el recuadro "Peso / W", por ejemplo 7 / 15). En tu ruta a la
    salida hay **4 o 5 tesoros** (rombos dorados) con peso y valor: más de los que caben. Si un
    tesoro cabe, se recoge solo al pisarlo; si **no cabe**, se abre **"¿llevar o soltar?"**:
    marcas qué te llevas y lo demás **queda en el suelo** de esa celda (puedes volver por ello).
@@ -90,13 +90,15 @@ con colores.
 
 **Merge Sort:** antes también ordenaba las salas por área, pero ese orden no se usaba para nada
 (solo para poner al jugador en "la sala más grande"). Se quitó; Merge Sort quedó solo donde
-importa: ordenar las aristas de Kruskal y los tesoros del voraz de la mochila.
+importa: ordenar las aristas de Kruskal, los pesos para la mediana de W y los tesoros del voraz de la
+mochila.
 
 ## 3. Dijkstra con terreno — Grafos (`Dijkstra.kt`)
 
 **Grafo:** cada celda transitable es un nodo con hasta 4 vecinos; la arista u → v pesa el
 **costo de entrar a v** (1, 3 o 5). Con min-heap (`PriorityQueue`) y early exit:
-**O((V + E) log V) = O(V log V)** en el grid (E ≤ 4V, V = 770).
+**O((V + E) log V) = O(V log V)** en el grid (E ≤ 4V). El mapa de 35×22 tiene 770 celdas, pero V
+son solo las transitables: de 241 a 400 (medido en 500 mapas).
 
 **Usos:**
 1. **IA del monstruo:** cada turno libre calcula la ruta más barata hasta el jugador y avanza
@@ -130,8 +132,9 @@ van a la misma velocidad, tampoco lo alcanza por detrás. El generador:
 2. elige el de mayor holgura (un Dijkstra por candidato);
 3. lo hace dormir H = max(0, 4 − holgura) turnos.
 
-Así en el punto más ajustado el jugador tiene **exactamente 4 turnos de ventaja**, que puede
-gastar en tesoros o en atajos por el lodo. Hace falta que duerma porque la salida es la celda
+Así en el punto más ajustado el jugador tiene **al menos 4 turnos de ventaja** (exactamente 4 si el
+monstruo tuvo que dormir; más si la holgura ya pasaba de 4), que puede gastar en tesoros o en atajos
+por el lodo. Hace falta que duerma porque la salida es la celda
 más lejana: la ruta cruza casi todo el mapa y casi cualquier sala lejana queda "adelante".
 
 **Medición** (`balance_elEnemigoEmpiezaLejosYElJuegoEsGanable`, 500 semillas): un jugador que
@@ -152,7 +155,8 @@ vio y lo compara con lo que se llevó y con el voraz.
   se parte en 4 o 5 tramos iguales y en cada uno va un tesoro en una celda al azar (con la
   semilla). Como están **sobre** la ruta no hay que desviarse, así que el balance del monstruo
   no cambia. En 200 semillas: 200/200 tienen 4–5 tesoros junto a la ruta y en 191/200 no
-  caben todos en W. Cada sala lejos de la ruta tiene además un tesoro (a más de 2 pasos de ella).
+  caben todos en W (en 500 partidas simuladas: hay 1.7 diálogos de "llevar o soltar" por partida y el
+  voraz falla en 199). Cada sala lejos de la ruta tiene además un tesoro (a más de 2 pasos de ella).
 - **Peso 2–7, valor = 2·peso + (0..8):** los livianos rinden más por kilo y los pesados valen
   más en total, así que lo más valioso no siempre es obvio.
 - **Llevar o soltar:** si todo lo de la celda cabe, se recoge solo (no hay nada que decidir y no
@@ -172,7 +176,9 @@ dp[i][w] = max(dp[i−1][w], dp[i−1][w − peso_i] + valor_i)  si no
 
 **Reconstrucción:** desde (n, W) hacia arriba; si dp[i][w] ≠ dp[i−1][w], el ítem i se tomó y se
 resta su peso. **Complejidad: O(n·W)** tiempo y espacio (es pseudo-polinomial: depende del
-valor de W). En el juego n suele ser 5–8 tesoros vistos y W ≤ 21 (3 · 7): unas pocas centenas de celdas.
+valor de W). En el juego W va de 6 a 21 (peso 2–7, así que 3 · mediana ≤ 21; medido 7–21). Siguiendo la
+ruta se ven n = 4 o 5 tesoros: la tabla tiene de 48 a 132 celdas. Si el jugador se desvía, n puede
+llegar al total del mapa (medido hasta 16) y la tabla a 330 celdas.
 
 **Alternativas descartadas:**
 - **Fuerza bruta** O(2ⁿ·n): correcta pero exponencial. Se usa en las pruebas para validar la DP.

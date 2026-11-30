@@ -137,7 +137,8 @@ holgura(e) = min sobre c en la ruta del jugador ( dE(c) − costo(c) − dP(c) )
 - Si holgura + H ≥ 0 (H = turnos dormido), el enemigo nunca llega a una celda de la ruta antes
   de que el jugador la deje; a la misma velocidad tampoco lo alcanza por detrás → **ganable**.
 - Candidatos: suelo de salas ≠ inicial, **fuera de la ruta**, a ≥ 40 % de la distancia de la
-  salida. Se elige el de mayor holgura y duerme H = max(0, 4 − holgura).
+  salida. Se elige el de mayor holgura y duerme H = max(0, 4 − holgura). El jugador tiene **al
+  menos** 4 turnos de ventaja (exactamente 4 en 434 de 500 mapas; hasta 27).
 - Hay que excluir la ruta: un enemigo dormido *sobre* la ruta te bloquea (el jugador chocaría
   con él). La prueba lo encontró (semilla 168) y se corrigió.
 - Medido en 500 semillas: el jugador que sigue su ruta gana 500/500; duerme 13 turnos en
@@ -153,8 +154,9 @@ reconstruir: desde (n, W); si dp[i][w] ≠ dp[i−1][w] → se tomó i, w −= p
 
 - **W fija desde el inicio** (`Knapsack.capacityFor`): W = 3 · peso mediano de los tesoros del
   mapa (mediana con Merge Sort), y W ≥ el más pesado. Caben unos 3 tesoros. Se ve arriba:
-  "🎒 peso 7/15 · valor 25". **Antes** W se elegía al salir buscando una W donde fallara el
-  voraz (`chooseCapacity`): se sentía forzado y se eliminó.
+  recuadros "Peso / W" (por ejemplo, 7 / 15) y "Valor". Medido en 500 mapas: W de 7 a 21. (En una versión anterior W se
+  elegía al llegar a la salida, buscando una W donde fallara el voraz: se sentía forzado y se
+  reemplazó por esta W fija.)
 - **Tesoros** (`placeTreasures`): la ruta óptima (sin 2 primeras celdas ni salida) se parte en
   k = 4 o 5 tramos y va un tesoro en una celda al azar de cada tramo. Sobre la ruta = no hay
   desvío = el balance del monstruo no cambia (la prueba de 500 semillas sigue en 500/500).
@@ -175,8 +177,12 @@ reconstruir: desde (n, W); si dp[i][w] ≠ dp[i−1][w] → se tomó i, w −= p
 - **Voraz** (`Knapsack.greedy`): ordena por valor/peso (Merge Sort, comparando v₁·w₂ con v₂·w₁
   para no usar decimales) y mete lo que quepa. Falla en la 0/1: W = 10, Corona (6, 30) y dos
   Gemas (5, 20) → voraz 30, óptimo 40.
-- **Complejidad:** O(n·W) tiempo y espacio (pseudo-polinomial). Fuerza bruta O(2ⁿ·n), que solo
-  se usa en las pruebas.
+- **Complejidad:** O(n·W) tiempo y espacio (pseudo-polinomial). Siguiendo la ruta n = 4 o 5 y
+  W ≤ 21: tabla de 48 a 132 celdas. Fuerza bruta O(2ⁿ·n), que solo se usa en las pruebas.
+- **Online y offline:** el jugador resuelve una mochila *online* (decide sin conocer lo que viene);
+  la DP resuelve al final la versión *offline*, con todo lo visto. Por eso el jugador nunca supera
+  a la DP, y la diferencia mide cuánto le costó no conocer el futuro. Guía corta para estudiar esta
+  parte: `docs/GUIA_MOCHILA.md`.
 
 ---
 
@@ -188,7 +194,7 @@ reconstruir: desde (n, W); si dp[i][w] ≠ dp[i−1][w] → se tomó i, w −= p
   `remember` (antes se generaba en un `LaunchedEffect`, después del primer dibujo).
 - **Ver ruta:** 3 usos (`MAX_HINTS`); cada uno dura 5 movimientos (`HINT_TURNS`).
 - **Mensajes:** turnos perdidos en lodo/agua, tesoro recogido o que no cabe, monstruo
-  dormido/atascado. Arriba, siempre: "🎒 peso X/W · valor V".
+  dormido/atascado. Arriba, siempre: los recuadros "Peso / W" y "Valor".
 - **Modo algoritmo** (`AlgorithmMode.kt`): `AlgorithmTrace.build` arma los pasos (cortes del BSP,
   salas, aristas de Kruskal con los componentes de Union-Find, extras y visitas de Dijkstra) y
   `AlgorithmModeView` los anima con un texto que explica cada uno.
@@ -199,7 +205,7 @@ reconstruir: desde (n, W); si dp[i][w] ≠ dp[i−1][w] → se tomó i, w −= p
 
 | Tema | Qué se comprueba |
 |---|---|
-| BSP | Sin solapes, dentro del mapa, 4–16 salas, hojas − 1 cortes, hojas cubren el mapa, reproducible |
+| BSP | Sin solapes, dentro del mapa, entre 4 y 16 salas (lo que acepta la prueba; en 500 mapas salen 6–12), hojas − 1 cortes, hojas cubren el mapa, reproducible |
 | Merge Sort | Igual al sort de Kotlin, estable |
 | Kruskal | n−1 aristas y conecta; peso igual a fuerza bruta; peso = largo del pasillo en L; con extras sigue conectado y hay ciclo |
 | Dijkstra | Caso con paredes; sin camino; camino barato con más pasos; igual a Bellman-Ford en 60 grids aleatorios |
