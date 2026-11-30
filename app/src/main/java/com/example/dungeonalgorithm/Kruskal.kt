@@ -15,8 +15,8 @@ package com.example.dungeonalgorithm
  *   Total: O(E log E)
  */
 
-/** Representa un pasillo entre dos habitaciones */
-data class Corridor(val roomA: Room, val roomB: Room, val weight: Double)
+/** Representa un pasillo entre dos habitaciones; weight = largo del pasillo en L (Manhattan) */
+data class Corridor(val roomA: Room, val roomB: Room, val weight: Int)
 
 /**
  * Union-Find (Disjoint Set Union) con dos optimizaciones clave:
@@ -72,17 +72,17 @@ object Kruskal {
 
     /**
      * Calcula el MST de las habitaciones.
-     * Recibe una lista de habitaciones YA ORDENADAS (por Merge Sort).
      * Devuelve la lista de Corredores (pasillos) que forman el MST.
      */
     fun buildCorridors(rooms: List<Room>): List<Corridor> {
         if (rooms.size < 2) return emptyList()
 
-        // PASO 1: Generar TODAS las aristas posibles con sus pesos (distancias)
+        // PASO 1: Generar TODAS las aristas posibles con su peso = distancia Manhattan
+        // entre centros (lo que mide el pasillo en L que se tallaría)
         val edges = mutableListOf<Corridor>()
         for (i in rooms.indices) {
             for (j in i + 1 until rooms.size) {
-                val weight = rooms[i].distanceTo(rooms[j])
+                val weight = rooms[i].manhattanTo(rooms[j])
                 edges.add(Corridor(rooms[i], rooms[j], weight))
             }
         }

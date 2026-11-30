@@ -85,20 +85,28 @@ class AlgoritmosTest {
         // Con 5 salas hay 5^3 = 125 árboles posibles (Cayley): se prueban todos los subconjuntos de 4 aristas
         val rooms = salas(5, 3)
         val aristas = rooms.indices.flatMap { i -> (i + 1 until rooms.size).map { j -> i to j } }
-        var mejor = Double.MAX_VALUE
+        var mejor = Int.MAX_VALUE
         for (mask in 0 until (1 shl aristas.size)) {
             if (Integer.bitCount(mask) != rooms.size - 1) continue
             val uf = UnionFind(rooms.size)
-            var peso = 0.0
+            var peso = 0
             var ok = true
             for (k in aristas.indices) if (mask shr k and 1 == 1) {
                 val (a, b) = aristas[k]
                 if (!uf.union(a, b)) { ok = false; break }
-                peso += rooms[a].distanceTo(rooms[b])
+                peso += rooms[a].manhattanTo(rooms[b])
             }
             if (ok) mejor = minOf(mejor, peso)
         }
-        assertEquals(mejor, Kruskal.buildCorridors(rooms).sumOf { it.weight }, 1e-9)
+        assertEquals(mejor, Kruskal.buildCorridors(rooms).sumOf { it.weight })
+    }
+
+    @Test
+    fun kruskal_pesoEsElLargoDelPasilloEnL() {
+        val a = Room(0, 2, 2, 3, 3)   // centro (3, 3)
+        val b = Room(1, 10, 7, 3, 3)  // centro (11, 8)
+        assertEquals(8 + 5, a.manhattanTo(b))
+        assertEquals(13, Kruskal.buildCorridors(listOf(a, b)).single().weight)
     }
 
     // ---------------- DIJKSTRA ----------------
