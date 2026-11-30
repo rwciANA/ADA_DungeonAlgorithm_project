@@ -36,19 +36,21 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun DungeonGameScreen() {
-    // Estado del juego
-    var dungeon by remember { mutableStateOf(DungeonGenerator(cols = 35, rows = 22)) }
+    // Estado del juego. El mapa se genera dentro de remember (antes se generaba en un
+    // LaunchedEffect DESPUÉS del primer dibujo y el canvas podía quedarse todo en pared).
+    var dungeon by remember { mutableStateOf(newDungeon()) }
+    // El grid de DungeonGenerator es un arreglo mutable que Compose NO observa: si solo
+    // cambia el grid, nada se vuelve a dibujar. Este contador sí es estado de Compose;
+    // se incrementa en cada cambio del mapa y el canvas lo lee, así se redibuja siempre.
+    var version by remember { mutableIntStateOf(0) }
     var gameState by remember { mutableStateOf("playing") } // "playing", "won", "lost"
     var showPath by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf("¡Encuentra la salida! 🗝️") }
     var highlightPath by remember { mutableStateOf(listOf<Cell>()) }
 
-    // Generar dungeon inicial
-    LaunchedEffect(Unit) { dungeon.generate() }
-
     fun resetGame() {
-        dungeon = DungeonGenerator(cols = 35, rows = 22)
-        dungeon.generate()
+        dungeon = newDungeon()
+        version++
         gameState = "playing"
         showPath = false
         highlightPath = emptyList()
@@ -59,6 +61,7 @@ fun DungeonGameScreen() {
         if (gameState != "playing") return
         when (dungeon.movePlayer(dRow, dCol)) {
             DungeonGenerator.MoveResult.WON -> {
+                version++
                 gameState = "won"
                 statusMsg = "¡VICTORIA! 🏆 Escapaste de la mazmorra"
                 return
@@ -71,6 +74,7 @@ fun DungeonGameScreen() {
             DungeonGenerator.MoveResult.BLOCKED -> return  // chocar con una pared no gasta el turno
             DungeonGenerator.MoveResult.MOVED -> {}
         }
+        version++  // el jugador se movió: hay que redibujar
         val lost = dungeon.moveEnemy()
         if (lost) {
             gameState = "lost"
@@ -114,6 +118,7 @@ fun DungeonGameScreen() {
         // === CANVAS DEL MAPA ===
         DungeonCanvas(
             dungeon = dungeon,
+            version = version,
             highlightPath = highlightPath,
             modifier = Modifier
                 .fillMaxWidth()
@@ -182,15 +187,20 @@ fun DungeonGameScreen() {
     }
 }
 
+private fun newDungeon() = DungeonGenerator(cols = 35, rows = 22).apply { generate() }
+
 @Composable
 fun DungeonCanvas(
     dungeon: DungeonGenerator,
+    version: Int,
     highlightPath: List<Cell>,
     modifier: Modifier = Modifier
 ) {
     val pathSet = remember(highlightPath) { highlightPath.toSet() }
 
     Canvas(modifier = modifier) {
+        // Leer la versión dentro del bloque de dibujo: cuando cambia, Compose vuelve a dibujar
+        @Suppress("UNUSED_VARIABLE") val v = version
         val cellW = size.width / dungeon.cols
         val cellH = size.height / dungeon.rows
 
