@@ -4,8 +4,8 @@ import kotlin.random.Random
 
 /**
  * Motor principal de generación de mazmorras.
- * Coordina los 3 algoritmos en orden:
- *   1. Genera habitaciones aleatorias
+ * Coordina los algoritmos en orden:
+ *   1. BSP        → parte el mapa (divide y vencerás) y pone una habitación por zona
  *   2. MERGE SORT → ordena por área
  *   3. KRUSKAL    → conecta habitaciones con pasillos
  *   4. Coloca jugador, salida y enemigos
@@ -14,7 +14,6 @@ import kotlin.random.Random
 class DungeonGenerator(
     val cols: Int = 40,
     val rows: Int = 25,
-    val numRooms: Int = 8,
     val seed: Long = System.currentTimeMillis()
 ) {
     // Valores del grid
@@ -33,6 +32,9 @@ class DungeonGenerator(
         private set
     var corridors = listOf<Corridor>()
         private set
+    /** Resultado del BSP (zonas y cortes), se guarda para poder dibujarlo */
+    var bsp = BspResult(emptyList(), emptyList(), emptyList())
+        private set
     var playerPos = Cell(0, 0)
         private set
     var exitPos = Cell(0, 0)
@@ -49,18 +51,12 @@ class DungeonGenerator(
         // Resetear grid
         grid = Array(rows) { IntArray(cols) { WALL } }
 
-        // 1. Generar habitaciones aleatorias sin solapamiento
-        //    (si el azar no logra colocar al menos 2, se reintenta: con 0 rooms.first() fallaba)
-        var generatedRooms = generateRooms()
-        var intentos = 1
-        while (generatedRooms.size < 2 && intentos < 20) {
-            generatedRooms = generateRooms()
-            intentos++
-        }
-        require(generatedRooms.isNotEmpty()) { "El mapa ${cols}x$rows es muy chico para generar habitaciones" }
+        // 1. BSP: partir el mapa recursivamente y poner una habitación en cada hoja.
+        //    Las hojas no se solapan, así que las habitaciones tampoco (sin reintentos).
+        bsp = BSP.generate(cols, rows, rng)
 
         // 2. MERGE SORT: ordenar habitaciones por área (mayor primero)
-        rooms = MergeSort.sortByArea(generatedRooms)
+        rooms = MergeSort.sortByArea(bsp.rooms)
 
         // 3. Tallar las habitaciones en el grid
         for (room in rooms) carveRoom(room)
@@ -93,28 +89,6 @@ class DungeonGenerator(
             Cell(farthestRoom.y, farthestRoom.x)
         }
         grid[enemyPos.row][enemyPos.col] = ENEMY
-    }
-
-    /** Genera habitaciones aleatorias sin solapamiento */
-    private fun generateRooms(): List<Room> {
-        val result = mutableListOf<Room>()
-        var attempts = 0
-        var id = 0
-
-        while (result.size < numRooms && attempts < numRooms * 10) {
-            attempts++
-            val w = rng.nextInt(4, 10)
-            val h = rng.nextInt(3, 7)
-            val x = rng.nextInt(1, cols - w - 1)
-            val y = rng.nextInt(1, rows - h - 1)
-            val newRoom = Room(id, x, y, w, h)
-
-            if (result.none { it.overlaps(newRoom) }) {
-                result.add(newRoom)
-                id++
-            }
-        }
-        return result
     }
 
     /** Dibuja una habitación (pone FLOORs) en el grid */

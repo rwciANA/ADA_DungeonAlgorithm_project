@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun DungeonGameScreen() {
     // Estado del juego
-    var dungeon by remember { mutableStateOf(DungeonGenerator(cols = 35, rows = 22, numRooms = 7)) }
+    var dungeon by remember { mutableStateOf(DungeonGenerator(cols = 35, rows = 22)) }
     var gameState by remember { mutableStateOf("playing") } // "playing", "won", "lost"
     var showPath by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf("¡Encuentra la salida! 🗝️") }
@@ -47,7 +47,7 @@ fun DungeonGameScreen() {
     LaunchedEffect(Unit) { dungeon.generate() }
 
     fun resetGame() {
-        dungeon = DungeonGenerator(cols = 35, rows = 22, numRooms = 7)
+        dungeon = DungeonGenerator(cols = 35, rows = 22)
         dungeon.generate()
         gameState = "playing"
         showPath = false

@@ -33,6 +33,42 @@ class AlgoritmosTest {
         assertEquals(emptyList<Int>(), MergeSort.sort(emptyList<Int>(), naturalOrder()))
     }
 
+    // ---------------- BSP ----------------
+
+    @Test
+    fun bsp_salasSinSolapesDentroDelMapaYCantidadRazonable() {
+        for (seed in 1..300) {
+            val r = BSP.generate(35, 22, Random(seed))
+            val rooms = r.rooms
+            assertTrue("semilla $seed: ${rooms.size} salas", rooms.size in 4..16)
+            assertEquals(r.leaves.size, rooms.size)
+            assertEquals(r.leaves.size - 1, r.cuts.size)  // árbol binario: hojas - 1 cortes
+            for ((k, a) in rooms.withIndex()) {
+                assertTrue("semilla $seed: sala fuera del mapa",
+                    a.x >= 1 && a.y >= 1 && a.x + a.width <= 34 && a.y + a.height <= 21)
+                assertTrue(a.width >= 3 && a.height >= 3)
+                // la sala está dentro de su hoja
+                val leaf = r.leaves[k]
+                assertTrue(a.x > leaf.x && a.y > leaf.y &&
+                    a.x + a.width < leaf.x + leaf.width && a.y + a.height < leaf.y + leaf.height)
+                for (b in rooms.drop(k + 1)) assertTrue("semilla $seed: salas solapadas", !a.overlaps(b))
+            }
+        }
+    }
+
+    @Test
+    fun bsp_mismaSemillaMismoMapa() {
+        assertEquals(BSP.generate(35, 22, Random(9)), BSP.generate(35, 22, Random(9)))
+    }
+
+    @Test
+    fun bsp_lasHojasCubrenElMapaSinSolaparse() {
+        val r = BSP.generate(35, 22, Random(3))
+        val cubierta = Array(22) { IntArray(35) }
+        for (z in r.leaves) for (y in z.y until z.y + z.height) for (x in z.x until z.x + z.width) cubierta[y][x]++
+        assertTrue(cubierta.all { fila -> fila.all { it == 1 } })
+    }
+
     // ---------------- KRUSKAL ----------------
 
     private fun salas(n: Int, seed: Int): List<Room> {
@@ -106,7 +142,7 @@ class AlgoritmosTest {
     @Test
     fun generador_laSalidaSiempreEsAlcanzable() {
         for (seed in 1L..200L) {
-            val d = DungeonGenerator(cols = 35, rows = 22, numRooms = 7, seed = seed)
+            val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
             d.generate()
             assertTrue("semilla $seed: salida inalcanzable", d.getPathToExit().isNotEmpty())
             assertTrue("semilla $seed: enemigo sobre jugador o salida",
@@ -118,7 +154,7 @@ class AlgoritmosTest {
     fun generador_elEnemigoNoBorraLaSalida() {
         // El jugador se queda quieto y el enemigo avanza hasta atraparlo; la salida debe seguir en el mapa
         for (seed in 1L..200L) {
-            val d = DungeonGenerator(cols = 35, rows = 22, numRooms = 7, seed = seed)
+            val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
             d.generate()
             var turnos = 0
             while (!d.moveEnemy() && turnos++ < 500) {
@@ -132,7 +168,7 @@ class AlgoritmosTest {
     @Test
     fun generador_caminarHaciaElEnemigoEsPerder() {
         // El enemigo avanza hasta quedar pegado al jugador y luego el jugador camina hacia él
-        val d = DungeonGenerator(cols = 35, rows = 22, numRooms = 7, seed = 5)
+        val d = DungeonGenerator(cols = 35, rows = 22, seed = 5)
         d.generate()
         fun pegados() = Math.abs(d.enemyPos.row - d.playerPos.row) + Math.abs(d.enemyPos.col - d.playerPos.col) == 1
         var turnos = 0
