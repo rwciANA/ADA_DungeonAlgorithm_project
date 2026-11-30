@@ -19,6 +19,7 @@ object Dimens {
 
     // Mapa y leyenda
     val Swatch = 12.dp
+    val SwatchRadius = 2.dp
     val MapBorder = 2.dp
 
     // Tabla dp

@@ -4,30 +4,39 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.dungeonalgorithm.ui.theme.Dimens
 import com.example.dungeonalgorithm.ui.theme.DungeonAlgorithmTheme
 import com.example.dungeonalgorithm.ui.theme.DungeonColors
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Barras del sistema con iconos claros sobre el fondo oscuro
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         setContent {
             DungeonAlgorithmTheme {
                 DungeonGameScreen()
@@ -77,29 +86,29 @@ fun DungeonGameScreen() {
         when (turn.result) {
             DungeonGenerator.MoveResult.WON -> {
                 gameState = "won"
-                statusMsg = "¡VICTORIA! 🏆 Escapaste de la mazmorra"
+                statusMsg = "¡Escapaste de la mazmorra!"
                 // La DP en retrospectiva sobre todo lo que vio, con la misma W
                 if (dungeon.seen.isNotEmpty()) {
                     val sel = Knapsack.selectionOf(dungeon.seen, dungeon.backpack.map { dungeon.seen.indexOf(it) }.sorted())
                     playerSelection = sel
                     val best = Knapsack.solve(dungeon.seen, dungeon.capacity).best.totalValue
-                    statusMsg = "¡VICTORIA! 🏆 Te llevaste valor ${sel.totalValue} (óptimo: $best)"
+                    statusMsg = "¡Escapaste! Valor ${sel.totalValue} de un óptimo de $best"
                     knapsackStage = "result"
                 }
             }
             DungeonGenerator.MoveResult.CAUGHT -> {
                 gameState = "lost"
-                statusMsg = "GAME OVER 💀 El monstruo te atrapó"
+                statusMsg = "El monstruo te atrapó"
             }
             else -> statusMsg = when {
-                turn.mustDecide -> "🎒 ${dungeon.pending.joinToString { it.item.name }} no cabe: decide qué llevar"
-                turn.pickedUp.isNotEmpty() -> "💰 Recogiste " +
+                turn.mustDecide -> "${dungeon.pending.joinToString { it.item.name }} no cabe: decide qué llevar"
+                turn.pickedUp.isNotEmpty() -> "Recogiste " +
                     turn.pickedUp.joinToString(", ") { "${it.name} (peso ${it.weight}, valor ${it.value})" }
-                turn.turnsSpent == DungeonGenerator.WATER -> "🌊 Agua: perdiste ${turn.turnsSpent} turnos"
-                turn.turnsSpent == DungeonGenerator.MUD -> "🟫 Lodo: perdiste ${turn.turnsSpent} turnos"
-                dungeon.enemySleep > 0 -> "💤 El monstruo despierta en ${dungeon.enemySleep} turnos"
-                dungeon.enemyStuck > 0 -> "El monstruo está atascado (${dungeon.enemyStuck} turnos)"
-                else -> "¡Encuentra la salida! 🗝️"
+                turn.turnsSpent == DungeonGenerator.WATER -> "Agua: perdiste ${turn.turnsSpent} turnos"
+                turn.turnsSpent == DungeonGenerator.MUD -> "Lodo: perdiste ${turn.turnsSpent} turnos"
+                dungeon.enemySleep > 0 -> "El monstruo despierta en ${dungeon.enemySleep} turnos"
+                dungeon.enemyStuck > 0 -> "El monstruo está atascado ${dungeon.enemyStuck} turnos"
+                else -> "Llega a la salida"
             }
         }
         if (turn.mustDecide && gameState == "playing") knapsackStage = "swap"
@@ -110,45 +119,59 @@ fun DungeonGameScreen() {
         }
     }
 
+    val weight = dungeon.backpack.sumOf { it.weight }
+    val value = dungeon.backpack.sumOf { it.value }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF1A1A2E))
-            .padding(top = 32.dp),
+            .background(DungeonColors.Background)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = Dimens.M, vertical = Dimens.S),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Título
+        // === ENCABEZADO: título y estado siempre a la vista ===
         Text(
-            "🏰 Dungeon Algorithm",
-            color = Color(0xFFE0C080),
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
+            "DUNGEON ALGORITHM",
+            color = DungeonColors.Gold,
+            style = MaterialTheme.typography.titleLarge,
+            letterSpacing = MaterialTheme.typography.titleLarge.fontSize * 0.08f
         )
+        Spacer(Modifier.height(Dimens.S))
 
-        Spacer(Modifier.height(4.dp))
+        if (!algoMode) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.S)) {
+                // Etiqueta y valor del monstruo: cuántos turnos faltan para que se mueva
+                val (monsterLabel, monsterText, monsterColor) = when {
+                    gameState == "lost" -> Triple("Monstruo", "te atrapó", DungeonColors.Danger)
+                    dungeon.enemySleep > 0 -> Triple("Despierta en", "${dungeon.enemySleep} turnos", DungeonColors.Success)
+                    dungeon.enemyStuck > 0 -> Triple("Atascado", "${dungeon.enemyStuck} turnos", DungeonColors.Gold)
+                    else -> Triple("Monstruo", "despierto", DungeonColors.Danger)
+                }
+                StatBox(monsterLabel, monsterText, monsterColor, Modifier.weight(1.3f))
+                StatBox("Peso / W", "$weight / ${dungeon.capacity}", DungeonColors.Gold, Modifier.weight(1f))
+                StatBox("Valor", "$value", DungeonColors.Gold, Modifier.weight(0.8f))
+            }
+            Spacer(Modifier.height(Dimens.S))
+        }
 
-        // Mensaje de estado
+        // Mensaje del último turno (alto fijo de 2 líneas: el mapa no salta)
         Text(
             statusMsg,
             color = when (gameState) {
-                "won" -> Color(0xFF80FF80)
-                "lost" -> Color(0xFFFF6060)
-                else -> Color(0xFFB0B0D0)
+                "won" -> DungeonColors.Success
+                "lost" -> DungeonColors.Danger
+                else -> DungeonColors.Text
             },
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (gameState == "playing") FontWeight.Normal else FontWeight.Bold,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 8.dp)
+            minLines = 2,
+            maxLines = 2,
+            modifier = Modifier.fillMaxWidth()
         )
 
-        // Mochila: tesoros recogidos y capacidad W
-        Text(
-            "🎒 peso ${dungeon.backpack.sumOf { it.weight }}/${dungeon.capacity} · " +
-                "valor ${dungeon.backpack.sumOf { it.value }}",
-            color = Color(0xFFE0C080),
-            fontSize = 12.sp
-        )
-
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Dimens.XS))
 
         if (algoMode) {
             AlgorithmModeView(
@@ -165,49 +188,59 @@ fun DungeonGameScreen() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 4.dp)
+                    .clip(RoundedCornerShape(Dimens.RadiusSmall))
+                    .border(Dimens.MapBorder, DungeonColors.Outline, RoundedCornerShape(Dimens.RadiusSmall))
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Dimens.S))
 
             // === LEYENDA === (el número es el costo en turnos de entrar a la celda)
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                LegendItem(WALL_COLOR, "Pared")
-                LegendItem(FLOOR_COLOR, "Suelo (1)")
-                LegendItem(MUD_COLOR, "Lodo (3)")
-                LegendItem(WATER_COLOR, "Agua (5)")
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                LegendItem(PLAYER_COLOR, "Jugador")
-                LegendItem(EXIT_COLOR, "Salida")
-                LegendItem(ENEMY_COLOR, "Enemigo")
-                LegendItem(TREASURE_COLOR, "Tesoro")
-                LegendItem(PATH_COLOR, "Ruta")
-            }
+            MapLegend()
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(Dimens.S))
 
-            // === CONTROLES DE MOVIMIENTO (D-PAD) ===
-            if (gameState == "playing") {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    DPadButton("▲") { onPlayerMove(-1, 0) }
-                    Row {
-                        DPadButton("◀") { onPlayerMove(0, -1) }
-                        Spacer(Modifier.width(44.dp))
-                        DPadButton("▶") { onPlayerMove(0, 1) }
+            // === CONTROLES: D-pad a la izquierda, acciones a la derecha (alto fijo) ===
+            Row(
+                Modifier.fillMaxWidth().height(Dimens.DPadButton * 3 + Dimens.XS * 2),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.M),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (gameState == "playing") {
+                    DPad(onMove = { dr, dc -> onPlayerMove(dr, dc) })
+                } else {
+                    EndBanner(won = gameState == "won", modifier = Modifier.width(Dimens.DPadButton * 3 + Dimens.XS * 2).fillMaxHeight())
+                }
+
+                Column(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.S, Alignment.CenterVertically)
+                ) {
+                    if (gameState != "playing") {
+                        if (playerSelection != null) DungeonButton(
+                            "Ver mochila", { knapsackStage = "result" },
+                            Modifier.fillMaxWidth(), kind = ButtonKind.PRIMARY
+                        )
+                        DungeonButton("Nuevo juego", { resetGame() }, Modifier.fillMaxWidth(),
+                            kind = if (playerSelection == null) ButtonKind.PRIMARY else ButtonKind.SECONDARY)
+                    } else {
+                        // Botón ayuda (Dijkstra visual), limitado a MAX_HINTS usos por partida
+                        DungeonButton(
+                            if (hintTurns > 0) "Ruta: $hintTurns pasos" else "Ver ruta $hintsLeft/$MAX_HINTS",
+                            {
+                                hintsLeft--
+                                hintTurns = HINT_TURNS
+                                highlightPath = dungeon.getPathToExit()
+                            },
+                            Modifier.fillMaxWidth(),
+                            kind = ButtonKind.PRIMARY,
+                            enabled = hintsLeft > 0 && hintTurns == 0
+                        )
+                        DungeonButton("Nuevo juego", { resetGame() }, Modifier.fillMaxWidth(), kind = ButtonKind.DANGER)
                     }
-                    DPadButton("▼") { onPlayerMove(1, 0) }
+                    // Modo algoritmo: repite paso a paso cómo se generó este mapa
+                    DungeonOutlinedButton("Modo algoritmo", { algoMode = true }, Modifier.fillMaxWidth())
                 }
             }
-
-            Spacer(Modifier.height(8.dp))
 
             // === MOCHILA: llevar o soltar (en la partida) y resultado (al escapar) ===
             when (knapsackStage) {
@@ -219,15 +252,15 @@ fun DungeonGameScreen() {
                         val dropped = (dungeon.backpack + dungeon.treasuresHere()).filter { it !in keep }
                         if (dungeon.rearrange(keep)) {
                             version++
-                            statusMsg = if (dropped.isEmpty()) "🎒 Llevas todo lo que había"
-                                else "🎒 Soltaste ${dropped.joinToString { it.name }} (queda en el suelo)"
+                            statusMsg = if (dropped.isEmpty()) "Llevas todo lo que había"
+                                else "Soltaste ${dropped.joinToString { it.name }}: queda en el suelo"
                             knapsackStage = "none"
                         }
                     },
                     onLeave = {
                         dungeon.rearrange(dungeon.backpack)  // lo nuevo se queda en el suelo
                         version++
-                        statusMsg = "🎒 Lo dejaste en el suelo"
+                        statusMsg = "Lo nuevo queda en el suelo"
                         knapsackStage = "none"
                     }
                 )
@@ -235,49 +268,7 @@ fun DungeonGameScreen() {
                     KnapsackResultDialog(dungeon.seen, dungeon.capacity, sel) { knapsackStage = "none" }
                 }
             }
-
-            // === BOTONES INFERIORES ===
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (gameState != "playing") {
-                    if (playerSelection != null) Button(
-                        onClick = { knapsackStage = "result" },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5050A0))
-                    ) { Text("📊 Mochila") }
-                    Button(
-                        onClick = { resetGame() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A7C59))
-                    ) { Text("🔄 Nuevo Juego") }
-                } else {
-                    // Botón ayuda (Dijkstra visual), limitado a MAX_HINTS usos por partida
-                    Button(
-                        onClick = {
-                            hintsLeft--
-                            hintTurns = HINT_TURNS
-                            highlightPath = dungeon.getPathToExit()
-                        },
-                        enabled = hintsLeft > 0 && hintTurns == 0,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5050A0))
-                    ) {
-                        Text(
-                            if (hintTurns > 0) "💡 Ruta visible ($hintTurns)"
-                            else "💡 Ver ruta ($hintsLeft/$MAX_HINTS)"
-                        )
-                    }
-
-                    Button(
-                        onClick = { resetGame() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5A3A3A))
-                    ) { Text("🔄 Nuevo") }
-                }
-            }
-
-            // Modo algoritmo: repite paso a paso cómo se generó este mapa
-            TextButton(onClick = { algoMode = true }) {
-                Text("🎬 Modo algoritmo (BSP → Kruskal → Dijkstra)", color = Color(0xFFB0B0D0))
-            }
         }
-
-        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -297,8 +288,8 @@ const val MAX_HINTS = 3
 const val HINT_TURNS = 5
 
 private fun startMessage(d: DungeonGenerator) =
-    if (d.enemySleep > 0) "¡Encuentra la salida! 🗝️ El monstruo despierta en ${d.enemySleep} turnos"
-    else "¡Encuentra la salida! 🗝️ El monstruo ya está despierto"
+    if (d.enemySleep > 0) "Llega a la salida antes de que despierte el monstruo"
+    else "Llega a la salida: el monstruo ya está despierto"
 
 private fun newDungeon() = DungeonGenerator(cols = 35, rows = 22).apply { generate() }
 
@@ -357,34 +348,108 @@ fun DungeonCanvas(
             }, TREASURE_COLOR)
         }
         drawEntity(dungeon.exitPos, EXIT_COLOR, null)
-        drawEntity(dungeon.playerPos, PLAYER_COLOR, Color.White)
-        // Enemigo dormido o atascado: punto gris en vez de amarillo
-        val idle = dungeon.enemySleep > 0 || dungeon.enemyStuck > 0
-        drawEntity(dungeon.enemyPos, ENEMY_COLOR, if (idle) Color.Gray else Color(0xFFFFFF00))
-    }
-}
-
-@Composable
-fun DPadButton(label: String, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = Modifier.size(44.dp),
-        contentPadding = PaddingValues(0.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A4A6A))
-    ) {
-        Text(label, fontSize = 18.sp, color = Color.White)
-    }
-}
-
-@Composable
-fun LegendItem(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .background(color)
+        drawEntity(dungeon.playerPos, PLAYER_COLOR, DungeonColors.Text)
+        // Anillo dorado alrededor del jugador: se encuentra de un vistazo
+        drawCircle(
+            DungeonColors.Gold, radius = minOf(cellW, cellH) * 0.95f,
+            center = Offset(dungeon.playerPos.col * cellW + cellW / 2, dungeon.playerPos.row * cellH + cellH / 2),
+            style = Stroke(width = 3f)
         )
-        Spacer(Modifier.width(3.dp))
-        Text(label, color = Color(0xFFB0B0B0), fontSize = 10.sp)
+        // Monstruo dormido o atascado: punto gris en vez de amarillo
+        val idle = dungeon.enemySleep > 0 || dungeon.enemyStuck > 0
+        drawEntity(dungeon.enemyPos, ENEMY_COLOR, if (idle) DungeonColors.MonsterIdle else DungeonColors.MonsterAwake)
     }
+}
+
+enum class Arrow(val dRow: Int, val dCol: Int, val label: String) {
+    UP(-1, 0, "Arriba"), LEFT(0, -1, "Izquierda"), RIGHT(0, 1, "Derecha"), DOWN(1, 0, "Abajo")
+}
+
+/** Cruceta 3×3 con botones de 56 dp; las flechas se dibujan (no dependen de la fuente). */
+@Composable
+fun DPad(onMove: (Int, Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Dimens.XS)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.XS)) {
+            Spacer(Modifier.size(Dimens.DPadButton)); DPadButton(Arrow.UP, onMove); Spacer(Modifier.size(Dimens.DPadButton))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.XS)) {
+            DPadButton(Arrow.LEFT, onMove)
+            Box(Modifier.size(Dimens.DPadButton).background(DungeonColors.Surface, RoundedCornerShape(Dimens.Radius)))
+            DPadButton(Arrow.RIGHT, onMove)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.XS)) {
+            Spacer(Modifier.size(Dimens.DPadButton)); DPadButton(Arrow.DOWN, onMove); Spacer(Modifier.size(Dimens.DPadButton))
+        }
+    }
+}
+
+@Composable
+fun DPadButton(arrow: Arrow, onMove: (Int, Int) -> Unit) {
+    Button(
+        onClick = { onMove(arrow.dRow, arrow.dCol) },
+        modifier = Modifier.size(Dimens.DPadButton).semantics { contentDescription = arrow.label },
+        shape = RoundedCornerShape(Dimens.Radius),
+        contentPadding = PaddingValues(0.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = DungeonColors.Button, contentColor = DungeonColors.Gold)
+    ) {
+        Canvas(Modifier.size(Dimens.L)) {
+            val w = size.width; val h = size.height
+            val p = Path().apply {
+                when (arrow) {
+                    Arrow.UP -> { moveTo(w / 2, 0f); lineTo(w, h); lineTo(0f, h) }
+                    Arrow.DOWN -> { moveTo(0f, 0f); lineTo(w, 0f); lineTo(w / 2, h) }
+                    Arrow.LEFT -> { moveTo(0f, h / 2); lineTo(w, 0f); lineTo(w, h) }
+                    Arrow.RIGHT -> { moveTo(0f, 0f); lineTo(w, h / 2); lineTo(0f, h) }
+                }
+                close()
+            }
+            drawPath(p, DungeonColors.Gold)
+        }
+    }
+}
+
+/** Ocupa el lugar del D-pad al terminar: el resultado queda grande y a la vista. */
+@Composable
+fun EndBanner(won: Boolean, modifier: Modifier = Modifier) {
+    val color = if (won) DungeonColors.Success else DungeonColors.Danger
+    Column(
+        modifier
+            .background(DungeonColors.Surface, RoundedCornerShape(Dimens.Radius))
+            .border(Dimens.MapBorder, color, RoundedCornerShape(Dimens.Radius))
+            .padding(Dimens.M),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(if (won) "VICTORIA" else "DERROTA", color = color, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(Dimens.XS))
+        Text(
+            if (won) "Escapaste de la mazmorra" else "El monstruo te atrapó",
+            color = DungeonColors.TextMuted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center
+        )
+    }
+}
+
+/** Leyenda compacta en FlowRow: se acomoda sola en pantallas angostas. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MapLegend() {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.M, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(Dimens.XS)
+    ) {
+        LegendItem(WALL_COLOR, "Pared")
+        LegendItem(FLOOR_COLOR, "Suelo 1")
+        LegendItem(MUD_COLOR, "Lodo 3")
+        LegendItem(WATER_COLOR, "Agua 5")
+        LegendItem(PLAYER_COLOR, "Jugador")
+        LegendItem(ENEMY_COLOR, "Monstruo")
+        LegendItem(TREASURE_COLOR, "Tesoro")
+        LegendItem(EXIT_COLOR, "Salida")
+        LegendItem(PATH_COLOR, "Ruta")
+    }
+    Text(
+        "El número es lo que cuesta entrar, en turnos",
+        color = DungeonColors.TextMuted, fontSize = Dimens.TextSmall, textAlign = TextAlign.Center
+    )
 }
