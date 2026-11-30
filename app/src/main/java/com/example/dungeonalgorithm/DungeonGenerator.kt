@@ -58,6 +58,9 @@ class DungeonGenerator(
         private set
     var currentPath = listOf<Cell>()   // Camino actual del Dijkstra (para visualización)
         private set
+    /** Dijkstra desde la posición inicial del jugador (distancia real a cada celda) */
+    lateinit var fromPlayer: Dijkstra.Result
+        private set
     /** Turnos que el enemigo todavía tiene que esperar (atascado en lodo o agua) */
     var enemyStuck = 0
         private set
@@ -91,14 +94,13 @@ class DungeonGenerator(
         playerPos = Cell(startRoom.centerY(), startRoom.centerX())
         terrain[playerPos.row][playerPos.col] = FLOOR
 
-        // 6. Colocar salida en la habitación más lejana al jugador
-        val farthestRoom = rooms.maxByOrNull { r ->
-            val dr = (r.centerY() - playerPos.row)
-            val dc = (r.centerX() - playerPos.col)
-            dr * dr + dc * dc
-        } ?: rooms.last()
-        exitPos = Cell(farthestRoom.centerY(), farthestRoom.centerX())
-        terrain[exitPos.row][exitPos.col] = FLOOR
+        // 6. Colocar la salida en la celda MÁS LEJANA al jugador según el CAMINO REAL:
+        //    DIJKSTRA desde el jugador da el costo (en turnos) a cada celda.
+        //    Antes se medía en línea recta y una sala "lejana" podía estar al otro
+        //    lado de una pared, a pocos pasos de verdad.
+        fromPlayer = Dijkstra.run(terrain, playerPos)
+        exitPos = farthestFloorCell(fromPlayer)
+        val farthestRoom = rooms.firstOrNull { it.contains(exitPos) } ?: rooms.last()
 
         // 7. Colocar enemigo en una habitación intermedia, distinta a la del jugador y la salida
         val intermedias = rooms.filter { it != startRoom && it != farthestRoom }
@@ -110,6 +112,19 @@ class DungeonGenerator(
             Cell(farthestRoom.y, farthestRoom.x)
         }
         enemyStuck = 0
+    }
+
+    /**
+     * Celda de SUELO con mayor distancia de Dijkstra desde el jugador
+     * (se pide suelo para que la salida no quede dentro del agua).
+     */
+    private fun farthestFloorCell(res: Dijkstra.Result): Cell {
+        var best = playerPos
+        for (r in 0 until rows) for (c in 0 until cols) {
+            if (terrain[r][c] != FLOOR || res.dist[r][c] == Dijkstra.INF) continue
+            if (res.dist[r][c] > res.distTo(best)) best = Cell(r, c)
+        }
+        return best
     }
 
     /**

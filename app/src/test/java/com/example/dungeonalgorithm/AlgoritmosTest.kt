@@ -275,6 +275,21 @@ class AlgoritmosTest {
     }
 
     @Test
+    fun generador_laSalidaEstaALaMaximaDistanciaReal() {
+        for (seed in 1L..200L) {
+            val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
+            d.generate()
+            // Dijkstra propio desde el jugador vs. la referencia simple
+            val ref = distanciasReferencia(d.terrain, d.playerPos)
+            val maxSuelo = (0 until d.rows).flatMap { r -> (0 until d.cols).map { c -> Cell(r, c) } }
+                .filter { d.terrain[it.row][it.col] == DungeonGenerator.FLOOR }
+                .maxOf { ref[it.row][it.col] }
+            assertEquals("semilla $seed", maxSuelo, ref[d.exitPos.row][d.exitPos.col])
+            assertEquals(maxSuelo, Dijkstra.pathCost(d.terrain, d.getPathToExit()))
+        }
+    }
+
+    @Test
     fun generador_elEnemigoNoBorraLaSalida() {
         // El jugador se queda quieto y el enemigo avanza hasta atraparlo; la salida no cambia
         for (seed in 1L..200L) {

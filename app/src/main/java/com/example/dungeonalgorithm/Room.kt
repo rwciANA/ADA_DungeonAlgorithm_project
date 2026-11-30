@@ -24,6 +24,10 @@ data class Room(
     fun manhattanTo(other: Room): Int =
         abs(centerX() - other.centerX()) + abs(centerY() - other.centerY())
 
+    /** ¿La celda está dentro de la habitación? */
+    fun contains(cell: Cell) =
+        cell.col in x until x + width && cell.row in y until y + height
+
     /** Verifica si dos habitaciones se solapan (con margen de 1 celda) */
     fun overlaps(other: Room): Boolean {
         return x - 1 < other.x + other.width &&
