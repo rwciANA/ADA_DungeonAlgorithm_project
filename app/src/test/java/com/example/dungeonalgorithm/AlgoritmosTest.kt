@@ -389,16 +389,34 @@ class AlgoritmosTest {
     }
 
     @Test
-    fun tesoros_unoPorSalaYSeRecogenAlPisarlos() {
-        for (seed in 1L..100L) {
+    fun tesoros_cuatroOCincoSobreLaRutaOptimaYMasDeLosQueCaben() {
+        val semillas = 1L..200L
+        var conCuatroOCinco = 0
+        var noCabenTodos = 0
+        for (seed in semillas) {
             val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
             d.generate()
-            assertEquals("semilla $seed", d.rooms.size - 1, d.treasures.size)
-            assertTrue(d.capacity > 0)  // W fija desde el inicio
             val celdas = d.treasures.map { it.cell }
             assertEquals(celdas.size, celdas.toSet().size)
             assertTrue(celdas.none { it == d.exitPos || it == d.enemyPos || it == d.playerPos || d.isWall(it) })
+            assertEquals("nombres repetidos", d.treasures.size, d.treasures.map { it.item.name }.toSet().size)
+            // reproducible: misma semilla, mismos tesoros
+            val otra = DungeonGenerator(cols = 35, rows = 22, seed = seed).apply { generate() }
+            assertEquals(d.treasures, otra.treasures)
+            // tesoros sobre la ruta óptima o a 1–2 celdas de ella
+            val cerca = d.treasures.filter { t ->
+                d.playerRoute.any { Math.abs(it.row - t.cell.row) + Math.abs(it.col - t.cell.col) <= 2 }
+            }
+            if (cerca.size in 4..5) conCuatroOCinco++
+            if (cerca.sumOf { it.item.weight } > d.capacity) noCabenTodos++
         }
+        println("Tesoros: 4–5 junto a la ruta en $conCuatroOCinco/200; no caben todos en $noCabenTodos/200")
+        assertTrue("4–5 tesoros en la ruta en $conCuatroOCinco/200", conCuatroOCinco >= 180)
+        assertTrue("caben todos los de la ruta en ${200 - noCabenTodos}/200", noCabenTodos >= 180)
+    }
+
+    @Test
+    fun tesoros_seRecogenAlPisarlos() {
         // Caso a mano: pisar el tesoro lo pasa a la mochila
         val d = DungeonGenerator(cols = 35, rows = 22, seed = 4)
         d.generate()

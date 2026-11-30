@@ -41,6 +41,10 @@ class DungeonGenerator(
 
         /** Turnos de ventaja mínimos que se le exigen al jugador al ubicar al enemigo */
         const val SAFETY_MARGIN = 4
+
+        /** Cuántos tesoros van sobre la ruta óptima del jugador (al azar entre los dos) */
+        const val ROUTE_TREASURES_MIN = 4
+        const val ROUTE_TREASURES_MAX = 5
     }
 
     var terrain = Array(rows) { IntArray(cols) { WALL } }
@@ -135,31 +139,69 @@ class DungeonGenerator(
         placeEnemy(startRoom)
         enemyStuck = 0
 
-        // 8. Tesoros para la MOCHILA 0/1: uno por sala (menos la inicial). Se ponen después
-        //    del enemigo, así que no cambian el balance: desviarse por ellos es decisión
-        //    (y riesgo) del jugador.
+        // 8. Tesoros para la MOCHILA 0/1: 4–5 sobre la ruta óptima y uno en cada sala lejos de
+        //    ella. Se ponen después del enemigo y los de la ruta no obligan a desviarse, así
+        //    que no cambian el balance; ir por los otros es decisión (y riesgo) del jugador.
         placeTreasures(startRoom)
     }
 
-    /** Nombres de los tesoros (se barajan con la semilla) */
+    /** Nombres de los tesoros (se barajan con la semilla; no se repiten en un mapa) */
     private val TREASURE_NAMES = listOf(
-        "Corona", "Cáliz", "Espada", "Gema", "Pergamino", "Amuleto",
-        "Escudo", "Anillo", "Cofre", "Grimorio", "Collar", "Daga"
+        "Corona", "Cáliz", "Espada", "Gema", "Pergamino", "Amuleto", "Escudo", "Anillo",
+        "Cofre", "Grimorio", "Collar", "Daga", "Tiara", "Reliquia", "Orbe", "Báculo",
+        "Brazalete", "Llave", "Medallón", "Estatuilla"
     )
 
+    /**
+     * TESOROS para la MOCHILA 0/1.
+     *
+     * 1. En la RUTA ÓPTIMA del jugador a la salida van 4 o 5 tesoros, repartidos a lo largo
+     *    de ella: la ruta (sin las 2 primeras celdas ni la salida) se parte en k tramos
+     *    iguales y en cada tramo se elige una celda al azar. Así, jugando de forma natural,
+     *    el jugador se cruza con más tesoros de los que caben en W y tiene que decidir.
+     *    Como están SOBRE la ruta, recogerlos no cuesta turnos extra: el balance del
+     *    enemigo (calculado sobre esa misma ruta) no cambia.
+     * 2. Cada sala que la ruta no toca (menos la inicial) tiene un tesoro, como antes, en una
+     *    celda a más de 2 pasos de la ruta: ir por él es un desvío (y un riesgo) a propósito.
+     *
+     * Peso 2–7 y valor = 2·peso + (0..8). Los livianos suelen rendir más por kilo y los
+     *    pesados valen más en total: así el más valioso no es siempre el obvio y el voraz
+     *    por valor/peso a veces falla.
+     * W se calcula al final con todos los pesos del mapa (Knapsack.capacityFor).
+     * Todo con la semilla rng: misma semilla, mismos tesoros.
+     */
     private fun placeTreasures(startRoom: Room) {
         val names = TREASURE_NAMES.shuffled(rng)
         val placed = ArrayList<Treasure>()
+        fun newItem(): KnapsackItem {
+            val k = placed.size
+            val name = names[k % names.size] + if (k >= names.size) " ${k / names.size + 1}" else ""
+            val weight = rng.nextInt(2, 8)
+            return KnapsackItem(name, weight, 2 * weight + rng.nextInt(0, 9))
+        }
+
+        // 1. Sobre la ruta óptima
+        val usable = playerRoute.drop(2).dropLast(1).filter { it != enemyPos && it != playerPos }
+        val k = minOf(ROUTE_TREASURES_MIN + rng.nextInt(ROUTE_TREASURES_MAX - ROUTE_TREASURES_MIN + 1), usable.size)
+        for (s in 0 until k) {
+            val from = usable.size * s / k
+            val to = usable.size * (s + 1) / k
+            placed.add(Treasure(newItem(), usable[rng.nextInt(from, to)]))
+        }
+
+        // 2. Uno en cada sala lejos de la ruta (a más de 2 celdas de cualquier celda de la ruta)
+        val nearRoute = HashSet<Cell>()
+        for (c in playerRoute) for (dr in -2..2) for (dc in -2..2)
+            if (Math.abs(dr) + Math.abs(dc) <= 2) nearRoute.add(Cell(c.row + dr, c.col + dc))
         for (room in rooms) {
             if (room == startRoom) continue
             val free = ArrayList<Cell>()
             for (r in room.y until room.y + room.height) for (c in room.x until room.x + room.width) {
                 val cell = Cell(r, c)
-                if (terrain[r][c] != WALL && cell != exitPos && cell != enemyPos && cell != playerPos) free.add(cell)
+                if (terrain[r][c] != WALL && cell !in nearRoute && cell != exitPos && cell != enemyPos) free.add(cell)
             }
-            if (free.isEmpty()) continue
-            val item = KnapsackItem(names[placed.size % names.size], rng.nextInt(1, 8), rng.nextInt(2, 16))
-            placed.add(Treasure(item, free[rng.nextInt(free.size)]))
+            if (free.isEmpty()) continue  // la ruta pasa por esta sala: ya tiene los de la ruta
+            placed.add(Treasure(newItem(), free[rng.nextInt(free.size)]))
         }
         treasures = placed
         collected = emptyList()
