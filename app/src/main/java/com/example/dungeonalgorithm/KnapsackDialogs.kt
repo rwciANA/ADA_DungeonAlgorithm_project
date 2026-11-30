@@ -197,6 +197,7 @@ fun KnapsackResultDialog(
                 val gotBest = player.totalValue == best
                 Text(
                     if (gotBest) "¡Te llevaste el óptimo!"
+                    else if (best - player.totalValue == 1) "Te faltó 1 de valor para el óptimo."
                     else "Te faltaron ${best - player.totalValue} de valor para el óptimo.",
                     color = if (gotBest) DungeonColors.Success else DungeonColors.Gold,
                     style = MaterialTheme.typography.titleMedium
@@ -278,7 +279,7 @@ private fun DpTable(items: List<KnapsackItem>, capacity: Int, dp: KnapsackResult
         }
         for (i in 0..items.size) {
             Row {
-                TableCell(if (i == 0) "0: —" else "$i: ${items[i - 1].name.take(7)}", Dimens.DpLabelW, header = true)
+                TableCell(if (i == 0) "0: —" else "$i: ${items[i - 1].name.take(9)}", Dimens.DpLabelW, header = true)
                 for (w in 0..capacity) {
                     TableCell("${dp.table[i][w]}", Dimens.DpCellW, highlight = (i to w) in trace)
                 }

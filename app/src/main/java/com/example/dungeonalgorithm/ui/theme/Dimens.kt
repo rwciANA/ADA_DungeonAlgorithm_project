@@ -25,7 +25,7 @@ object Dimens {
     // Tabla dp
     val DpCellW = 32.dp
     val DpCellH = 28.dp
-    val DpLabelW = 84.dp
+    val DpLabelW = 100.dp
 
     // Letra
     val TextSmall = 12.sp
