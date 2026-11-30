@@ -5,24 +5,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
-/** Pruebas de los 3 algoritmos (Merge Sort, Kruskal, Dijkstra) y del generador de mazmorras. */
+/** Pruebas de los algoritmos (BSP, Merge Sort, Kruskal, Dijkstra) y del generador de mazmorras. */
 class AlgoritmosTest {
 
     // ---------------- MERGE SORT ----------------
 
     @Test
-    fun mergeSort_ordenaPorAreaDeMayorAMenor() {
-        val rng = Random(7)
-        val rooms = List(50) { Room(it, 0, 0, rng.nextInt(1, 10), rng.nextInt(1, 10)) }
-        val areas = MergeSort.sortByArea(rooms).map { it.area() }
-        assertEquals(rooms.map { it.area() }.sortedDescending(), areas)
-    }
-
-    @Test
     fun mergeSort_esEstable() {
-        // Misma área: deben conservar su orden original (ids 0, 1, 2)
-        val rooms = listOf(Room(0, 0, 0, 2, 3), Room(1, 0, 0, 3, 2), Room(2, 0, 0, 6, 1), Room(3, 0, 0, 5, 5))
-        assertEquals(listOf(3, 0, 1, 2), MergeSort.sortByArea(rooms).map { it.id })
+        // Mismo peso: deben conservar su orden original (b antes que c)
+        val datos = listOf("a" to 3, "b" to 1, "c" to 1, "d" to 0)
+        assertEquals(listOf("d", "b", "c", "a"), MergeSort.sort(datos, compareBy { it.second }).map { it.first })
     }
 
     @Test

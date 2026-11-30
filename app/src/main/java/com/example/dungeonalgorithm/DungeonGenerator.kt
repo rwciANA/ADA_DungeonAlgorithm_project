@@ -6,10 +6,9 @@ import kotlin.random.Random
  * Motor principal de generación de mazmorras.
  * Coordina los algoritmos en orden:
  *   1. BSP        → parte el mapa (divide y vencerás) y pone una habitación por zona
- *   2. MERGE SORT → ordena por área
- *   3. KRUSKAL    → conecta habitaciones con pasillos
- *   4. Coloca jugador, salida y enemigos
- *   5. DIJKSTRA   → lo usa el enemigo cada turno
+ *   2. KRUSKAL    → conecta habitaciones con pasillos (ordena las aristas con Merge Sort)
+ *   3. Coloca jugador, salida y enemigos
+ *   4. DIJKSTRA   → lo usa el enemigo cada turno
  */
 class DungeonGenerator(
     val cols: Int = 40,
@@ -55,21 +54,21 @@ class DungeonGenerator(
         //    Las hojas no se solapan, así que las habitaciones tampoco (sin reintentos).
         bsp = BSP.generate(cols, rows, rng)
 
-        // 2. MERGE SORT: ordenar habitaciones por área (mayor primero)
-        rooms = MergeSort.sortByArea(bsp.rooms)
+        rooms = bsp.rooms
 
-        // 3. Tallar las habitaciones en el grid
+        // 2. Tallar las habitaciones en el grid
         for (room in rooms) carveRoom(room)
 
-        // 4. KRUSKAL: conectar habitaciones con pasillos mínimos
+        // 3. KRUSKAL: conectar habitaciones con pasillos mínimos
         corridors = Kruskal.buildCorridors(rooms)
         for (corridor in corridors) carveCorridor(corridor)
 
-        // 5. Colocar jugador en la habitación más grande (rooms[0] por Merge Sort)
-        playerPos = Cell(rooms.first().centerY(), rooms.first().centerX())
+        // 4. Colocar al jugador en una habitación "callejón" (la de menos pasillos)
+        val startRoom = chooseStartRoom()
+        playerPos = Cell(startRoom.centerY(), startRoom.centerX())
         grid[playerPos.row][playerPos.col] = PLAYER
 
-        // 6. Colocar salida en la habitación más lejana al jugador
+        // 5. Colocar salida en la habitación más lejana al jugador
         val farthestRoom = rooms.maxByOrNull { r ->
             val dr = (r.centerY() - playerPos.row)
             val dc = (r.centerX() - playerPos.col)
@@ -78,9 +77,9 @@ class DungeonGenerator(
         exitPos = Cell(farthestRoom.centerY(), farthestRoom.centerX())
         grid[exitPos.row][exitPos.col] = EXIT
 
-        // 7. Colocar enemigo en una habitación intermedia, distinta a la del jugador y la salida
+        // 6. Colocar enemigo en una habitación intermedia, distinta a la del jugador y la salida
         //    (con pocas habitaciones rooms[size/2] podía ser la de la salida y la tapaba)
-        val intermedias = rooms.filter { it != rooms.first() && it != farthestRoom }
+        val intermedias = rooms.filter { it != startRoom && it != farthestRoom }
         val enemyRoom = intermedias.getOrNull(intermedias.size / 2)
         enemyPos = if (enemyRoom != null) {
             Cell(enemyRoom.centerY(), enemyRoom.centerX())
@@ -89,6 +88,20 @@ class DungeonGenerator(
             Cell(farthestRoom.y, farthestRoom.x)
         }
         grid[enemyPos.row][enemyPos.col] = ENEMY
+    }
+
+    /**
+     * Habitación inicial: la que tiene MENOS pasillos (un extremo del mapa, como la
+     * entrada de una mazmorra), así la salida queda en el fondo. Si hay empate,
+     * se elige una al azar con la semilla. Antes era "la más grande" según un Merge Sort
+     * por área, que no tenía otro uso.
+     */
+    private fun chooseStartRoom(): Room {
+        val degree = IntArray(rooms.size)
+        for (c in corridors) { degree[c.roomA.id]++; degree[c.roomB.id]++ }
+        val minDegree = degree.minOrNull() ?: 0
+        val candidates = rooms.filter { degree[it.id] == minDegree }
+        return candidates[rng.nextInt(candidates.size)]
     }
 
     /** Dibuja una habitación (pone FLOORs) en el grid */
