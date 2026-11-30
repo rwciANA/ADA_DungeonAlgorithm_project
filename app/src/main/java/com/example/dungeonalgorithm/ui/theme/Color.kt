@@ -51,6 +51,9 @@ object DungeonColors {
     val Reject = Color(0xFFFF3B3B)
     val Extra = Color(0xFFFF40FF)
     val RoomCenter = Color(0xFF000000)
+    // Expansión de Dijkstra: cerca (amarillo) → lejos (rojo)
+    val HeatNear = Color(0xFFFFFF33)
+    val HeatFar = Color(0xFFFF4D33)
 
     /** Un color por componente de Union-Find en el modo algoritmo. */
     val Components = listOf(

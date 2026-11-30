@@ -1,22 +1,27 @@
 package com.example.dungeonalgorithm
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.dungeonalgorithm.ui.theme.DungeonColors
+import com.example.dungeonalgorithm.ui.theme.Dimens
 import kotlinx.coroutines.delay
 
 /**
@@ -90,12 +95,26 @@ object AlgorithmTrace {
     }
 }
 
-private val COMPONENT_COLORS = listOf(
-    Color(0xFFE57373), Color(0xFF64B5F6), Color(0xFF81C784), Color(0xFFFFD54F),
-    Color(0xFFBA68C8), Color(0xFF4DD0E1), Color(0xFFFF8A65), Color(0xFFA1887F),
-    Color(0xFFF06292), Color(0xFF9575CD), Color(0xFFAED581), Color(0xFF90A4AE)
+private val COMPONENT_COLORS = DungeonColors.Components
+private val EXTRA_COLOR = DungeonColors.Extra
+
+/** Las 4 fases que se ven arriba; la actual se resalta en dorado. */
+private val PHASES = listOf("BSP", "Kruskal", "Ciclos", "Dijkstra")
+
+private fun phaseOf(step: AlgoStep?): Int = when (step) {
+    null, is AlgoStep.Cut, is AlgoStep.PlaceRoom -> 0
+    is AlgoStep.KruskalEdge -> 1
+    is AlgoStep.ExtraEdge -> 2
+    is AlgoStep.DijkstraVisit, is AlgoStep.FinalPath -> 3
+}
+
+/** Qué significa cada color en la fase actual (leyenda de una línea). */
+private val PHASE_HINT = listOf(
+    "Blanco: cortes (más grueso = menos profundo)",
+    "Color: componente de Union-Find · Rojo: formaría ciclo",
+    "Rosa punteado: arista extra (ciclo) para rodear al monstruo",
+    "Amarillo: cerca · Rojo: lejos · Verde: ruta más barata"
 )
-private val EXTRA_COLOR = Color(0xFFFF40FF)
 
 /** Pantalla del modo algoritmo: anima los pasos y deja cerrar en cualquier momento. */
 @Composable
@@ -111,29 +130,68 @@ fun AlgorithmModeView(dungeon: DungeonGenerator, onClose: () -> Unit, modifier: 
         }
     }
 
+    val current = if (shown == 0) null else steps[shown - 1]
+    val phase = phaseOf(current)
+
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            if (shown == 0) "Modo algoritmo" else steps[shown - 1].caption,
-            color = Color(0xFFE0C080), fontSize = 13.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 36.dp)
+        // Fases: BSP → Kruskal → Ciclos → Dijkstra
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.XS)) {
+            PHASES.forEachIndexed { i, name ->
+                val active = i == phase
+                Text(
+                    "${i + 1}. $name",
+                    color = when {
+                        active -> DungeonColors.OnGold
+                        i < phase -> DungeonColors.Gold
+                        else -> DungeonColors.TextMuted
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(Dimens.RadiusSmall))
+                        .background(if (active) DungeonColors.Gold else DungeonColors.Surface)
+                        .padding(vertical = Dimens.S)
+                )
+            }
+        }
+        Spacer(Modifier.height(Dimens.S))
+        LinearProgressIndicator(
+            progress = { if (steps.isEmpty()) 0f else shown.toFloat() / steps.size },
+            modifier = Modifier.fillMaxWidth().height(Dimens.XS).clip(RoundedCornerShape(Dimens.XS)),
+            color = DungeonColors.Gold, trackColor = DungeonColors.Surface, drawStopIndicator = {}
         )
-        Canvas(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp)) {
+        Spacer(Modifier.height(Dimens.S))
+        // Qué está pasando ahora (alto fijo de 2 líneas para que el mapa no salte)
+        Text(
+            current?.caption ?: "Así se generó este mapa, paso a paso",
+            color = DungeonColors.Text, style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            minLines = 2, maxLines = 2,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(Dimens.XS))
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(Dimens.RadiusSmall))
+                .border(Dimens.MapBorder, DungeonColors.Outline, RoundedCornerShape(Dimens.RadiusSmall))
+                .padding(Dimens.MapBorder)
+        ) {
             drawTrace(dungeon, steps, shown)
         }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { shown = 0; run++ },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5050A0))
-            ) { Text("⏮ Repetir") }
-            Button(
-                onClick = { shown = steps.size },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5050A0))
-            ) { Text("⏭ Final") }
-            Button(
-                onClick = onClose,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5A3A3A))
-            ) { Text("✖ Volver") }
+        Spacer(Modifier.height(Dimens.S))
+        Text(
+            PHASE_HINT[phase], color = DungeonColors.TextMuted, fontSize = Dimens.TextSmall,
+            textAlign = TextAlign.Center, minLines = 2, maxLines = 2, modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(Dimens.S))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.S)) {
+            DungeonButton("Repetir", { shown = 0; run++ }, Modifier.weight(1f))
+            DungeonButton("Ir al final", { shown = steps.size }, Modifier.weight(1f), kind = ButtonKind.PRIMARY)
+            DungeonButton("Volver", onClose, Modifier.weight(1f), kind = ButtonKind.DANGER)
         }
     }
 }
@@ -176,9 +234,9 @@ private fun DrawScope.drawTrace(d: DungeonGenerator, steps: List<AlgoStep>, show
             val z = s.cut.zone
             val width = (6f - s.cut.depth).coerceAtLeast(1.5f)
             if (s.cut.vertical) drawLine(
-                Color.White, topLeft(s.cut.position, z.y), topLeft(s.cut.position, z.y + z.height), width
+                DungeonColors.Cut, topLeft(s.cut.position, z.y), topLeft(s.cut.position, z.y + z.height), width
             ) else drawLine(
-                Color.White, topLeft(z.x, s.cut.position), topLeft(z.x + z.width, s.cut.position), width
+                DungeonColors.Cut, topLeft(z.x, s.cut.position), topLeft(z.x + z.width, s.cut.position), width
             )
         }
         // Aristas de Kruskal: aceptadas con el color de su componente; la última rechazada en rojo
@@ -186,7 +244,7 @@ private fun DrawScope.drawTrace(d: DungeonGenerator, steps: List<AlgoStep>, show
             if (s is AlgoStep.KruskalEdge) {
                 val a = center(s.edge.roomA); val b = center(s.edge.roomB)
                 if (s.accepted) drawLine(compColor(s.edge.roomA.id), a, b, 6f)
-                else if (i == visible.lastIndex) drawLine(Color.Red, a, b, 4f)
+                else if (i == visible.lastIndex) drawLine(DungeonColors.Reject, a, b, 4f)
             }
             if (s is AlgoStep.ExtraEdge) drawLine(
                 EXTRA_COLOR, center(s.edge.roomA), center(s.edge.roomB), 5f,
@@ -194,7 +252,7 @@ private fun DrawScope.drawTrace(d: DungeonGenerator, steps: List<AlgoStep>, show
             )
         }
         // Centros de las salas
-        for (s in visible) if (s is AlgoStep.PlaceRoom) drawCircle(Color.Black, minOf(cellW, cellH) * 0.35f, center(s.room))
+        for (s in visible) if (s is AlgoStep.PlaceRoom) drawCircle(DungeonColors.RoomCenter, minOf(cellW, cellH) * 0.35f, center(s.room))
     } else {
         // Expansión de Dijkstra: más claro = sacada antes de la cola (más barata)
         val visits = visible.filterIsInstance<AlgoStep.DijkstraVisit>()
@@ -203,13 +261,13 @@ private fun DrawScope.drawTrace(d: DungeonGenerator, steps: List<AlgoStep>, show
             val dist = d.fromPlayer.distTo(cell).coerceAtMost(total)
             val t = dist.toFloat() / total
             drawRect(
-                Color(1f, 1f - 0.7f * t, 0.2f, 0.55f),
+                lerp(DungeonColors.HeatNear, DungeonColors.HeatFar, t).copy(alpha = 0.55f),
                 topLeft(cell.col, cell.row), Size(cellW - 1f, cellH - 1f)
             )
         }
         val final = visible.lastOrNull() as? AlgoStep.FinalPath
         if (final != null) for (cell in final.path) drawRect(
-            Color(0xFF9CFF57), topLeft(cell.col, cell.row), Size(cellW - 1f, cellH - 1f),
+            DungeonColors.Path, topLeft(cell.col, cell.row), Size(cellW - 1f, cellH - 1f),
             style = Stroke(width = 3f)
         )
         drawRect(PLAYER_COLOR, topLeft(d.playerRoute.firstOrNull()?.col ?: 0, d.playerRoute.firstOrNull()?.row ?: 0), Size(cellW - 1f, cellH - 1f))

@@ -157,7 +157,7 @@ fun DungeonGameScreen() {
         }
 
         // Mensaje del último turno (alto fijo de 2 líneas: el mapa no salta)
-        Text(
+        if (!algoMode) Text(
             statusMsg,
             color = when (gameState) {
                 "won" -> DungeonColors.Success
