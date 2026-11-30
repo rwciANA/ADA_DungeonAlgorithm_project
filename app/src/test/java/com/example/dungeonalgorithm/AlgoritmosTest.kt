@@ -109,6 +109,30 @@ class AlgoritmosTest {
         assertEquals(13, Kruskal.buildCorridors(listOf(a, b)).single().weight)
     }
 
+    @Test
+    fun kruskal_conExtrasSigueConectadoYHayCiclo() {
+        for (seed in 1..100) {
+            val rooms = BSP.generate(35, 22, Random(seed)).rooms
+            val r = Kruskal.build(rooms)
+            val n = rooms.size
+            assertEquals(n - 1, r.mst.size)
+            val descartadas = n * (n - 1) / 2 - (n - 1)
+            assertTrue("semilla $seed: ${r.extras.size} extras", r.extras.size >= minOf(2, descartadas))
+            assertTrue(r.extras.size <= maxOf(2, Math.round(descartadas * 0.15).toInt()))
+            assertTrue("una arista extra repite una del MST", r.extras.none { it in r.mst })
+            // Las extras son las descartadas más cortas
+            val maxExtra = r.extras.maxOf { it.weight }
+            val descartadasNoUsadas = r.sortedEdges.filter { it !in r.mst && it !in r.extras }
+            assertTrue(descartadasNoUsadas.all { it.weight >= maxExtra })
+
+            val uf = UnionFind(n)
+            var hayCiclo = false
+            for (c in r.all) if (!uf.union(c.roomA.id, c.roomB.id)) hayCiclo = true
+            assertTrue("semilla $seed: no hay ciclo", hayCiclo)
+            assertTrue("semilla $seed: no conecta todo", rooms.all { uf.find(it.id) == uf.find(0) })
+        }
+    }
+
     // ---------------- DIJKSTRA ----------------
 
     @Test

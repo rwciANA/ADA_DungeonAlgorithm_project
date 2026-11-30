@@ -7,6 +7,7 @@ import kotlin.random.Random
  * Coordina los algoritmos en orden:
  *   1. BSP        → parte el mapa (divide y vencerás) y pone una habitación por zona
  *   2. KRUSKAL    → conecta habitaciones con pasillos (ordena las aristas con Merge Sort)
+ *                   y agrega unas aristas extra para formar ciclos
  *   3. Coloca jugador, salida y enemigos
  *   4. DIJKSTRA   → lo usa el enemigo cada turno
  */
@@ -29,7 +30,11 @@ class DungeonGenerator(
         private set
     var rooms = listOf<Room>()
         private set
+    /** Todos los pasillos tallados: los del MST + los extra */
     var corridors = listOf<Corridor>()
+        private set
+    /** Resultado de Kruskal (MST y extras por separado, para explicarlo y dibujarlo) */
+    var kruskal = KruskalResult(emptyList(), emptyList(), emptyList())
         private set
     /** Resultado del BSP (zonas y cortes), se guarda para poder dibujarlo */
     var bsp = BspResult(emptyList(), emptyList(), emptyList())
@@ -59,8 +64,10 @@ class DungeonGenerator(
         // 2. Tallar las habitaciones en el grid
         for (room in rooms) carveRoom(room)
 
-        // 3. KRUSKAL: conectar habitaciones con pasillos mínimos
-        corridors = Kruskal.buildCorridors(rooms)
+        // 3. KRUSKAL: conectar habitaciones con pasillos mínimos (MST)
+        //    + unas pocas aristas extra para que haya ciclos (rutas alternativas)
+        kruskal = Kruskal.build(rooms)
+        corridors = kruskal.all
         for (corridor in corridors) carveCorridor(corridor)
 
         // 4. Colocar al jugador en una habitación "callejón" (la de menos pasillos)
