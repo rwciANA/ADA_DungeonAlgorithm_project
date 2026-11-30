@@ -44,7 +44,9 @@ fun DungeonGameScreen() {
     // se incrementa en cada cambio del mapa y el canvas lo lee, así se redibuja siempre.
     var version by remember { mutableIntStateOf(0) }
     var gameState by remember { mutableStateOf("playing") } // "playing", "won", "lost"
-    var showPath by remember { mutableStateOf(false) }
+    // "Ver ruta": 3 usos por partida; cada uso muestra la ruta durante HINT_TURNS movimientos
+    var hintsLeft by remember { mutableIntStateOf(MAX_HINTS) }
+    var hintTurns by remember { mutableIntStateOf(0) }
     var statusMsg by remember { mutableStateOf(startMessage(dungeon)) }
     var highlightPath by remember { mutableStateOf(listOf<Cell>()) }
 
@@ -53,7 +55,8 @@ fun DungeonGameScreen() {
         version++
         statusMsg = startMessage(dungeon)
         gameState = "playing"
-        showPath = false
+        hintsLeft = MAX_HINTS
+        hintTurns = 0
         highlightPath = emptyList()
     }
 
@@ -79,7 +82,11 @@ fun DungeonGameScreen() {
                 else -> "¡Encuentra la salida! 🗝️"
             }
         }
-        if (showPath) highlightPath = dungeon.getPathToExit()
+        // La pista dura HINT_TURNS movimientos (se recalcula en cada uno) y luego se apaga
+        if (hintTurns > 0) {
+            hintTurns--
+            highlightPath = if (hintTurns > 0 && gameState == "playing") dungeon.getPathToExit() else emptyList()
+        }
     }
 
     Column(
@@ -173,16 +180,21 @@ fun DungeonGameScreen() {
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A7C59))
                 ) { Text("🔄 Nuevo Juego") }
             } else {
-                // Botón ayuda (Dijkstra visual)
+                // Botón ayuda (Dijkstra visual), limitado a MAX_HINTS usos por partida
                 Button(
                     onClick = {
-                        showPath = !showPath
-                        highlightPath = if (showPath) dungeon.getPathToExit() else emptyList()
+                        hintsLeft--
+                        hintTurns = HINT_TURNS
+                        highlightPath = dungeon.getPathToExit()
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (showPath) Color(0xFF8B4513) else Color(0xFF5050A0)
+                    enabled = hintsLeft > 0 && hintTurns == 0,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5050A0))
+                ) {
+                    Text(
+                        if (hintTurns > 0) "💡 Ruta visible ($hintTurns)"
+                        else "💡 Ver ruta ($hintsLeft/$MAX_HINTS)"
                     )
-                ) { Text(if (showPath) "🔵 Ocultar ruta" else "💡 Ver ruta (Dijkstra)") }
+                }
 
                 Button(
                     onClick = { resetGame() },
@@ -204,6 +216,10 @@ val PLAYER_COLOR = Color(0xFF30C0E0)
 val EXIT_COLOR = Color(0xFFFF8000)
 val ENEMY_COLOR = Color(0xFFFF3030)
 val PATH_COLOR = Color(0xFF9CFF57).copy(alpha = 0.55f)
+
+/** Usos de "Ver ruta" por partida y cuántos movimientos dura visible cada uso */
+const val MAX_HINTS = 3
+const val HINT_TURNS = 5
 
 private fun startMessage(d: DungeonGenerator) =
     if (d.enemySleep > 0) "¡Encuentra la salida! 🗝️ El monstruo despierta en ${d.enemySleep} turnos"
