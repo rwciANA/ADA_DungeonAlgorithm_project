@@ -4,18 +4,22 @@ import java.util.PriorityQueue
 
 /**
  * ======================================================
- * ALGORITMO 3: DIJKSTRA — CAMINO MÁS CORTO
+ * ALGORITMO 3: DIJKSTRA — CAMINO DE MENOR COSTO
  * ======================================================
  * Propósito en el juego:
- *   1. IA del ENEMIGO: el monstruo calcula la ruta más corta
- *      hacia el jugador usando el mapa real de la mazmorra.
- *   2. AYUDA al jugador: muestra el camino óptimo hacia la salida.
+ *   1. IA del ENEMIGO: el monstruo sigue la ruta de menor costo hacia el jugador.
+ *   2. AYUDA al jugador ("Ver ruta"): la ruta de menor costo hacia la salida.
+ *   3. Generación: distancias reales desde el jugador para ubicar la salida y al enemigo.
+ *
+ * El grafo: cada celda transitable es un nodo y tiene hasta 4 vecinos.
+ * El peso de la arista u → v es el COSTO de entrar a v (lo que dice la celda):
+ *   0 = pared (no se puede entrar), 1 = suelo, 3 = lodo, 5 = agua.
  *
  * Complejidad:
  *   Con PriorityQueue (min-heap): O((V + E) log V)
- *   En un grid 2D con 4 vecinos: E ≈ 4V  →  O(V log V)
+ *   En un grid 2D con 4 vecinos: E ≤ 4V  →  O(V log V)
  *
- * Optimización incluida: EARLY EXIT (parar al llegar al destino)
+ * Optimización incluida: EARLY EXIT (parar al sacar el destino de la cola)
  */
 
 /** Celda del grid: fila (row) y columna (col) */
@@ -28,8 +32,13 @@ private data class DijkstraNode(val dist: Int, val cell: Cell) : Comparable<Dijk
 
 object Dijkstra {
 
+    /** Costo de una pared: no se puede entrar */
+    const val BLOCKED = 0
+    /** Distancia de una celda que no se alcanzó */
+    const val INF = Int.MAX_VALUE
+
     // Las 4 direcciones posibles: arriba, abajo, izquierda, derecha
-    private val DIRECTIONS = listOf(
+    val DIRECTIONS = listOf(
         Cell(-1, 0), // arriba
         Cell(1, 0),  // abajo
         Cell(0, -1), // izquierda
@@ -37,22 +46,48 @@ object Dijkstra {
     )
 
     /**
-     * Calcula el camino más corto desde [start] hasta [end] en el [grid].
-     *
-     * @param grid  Mapa 2D: 0 = celda libre, 1 = pared (bloqueada)
-     * @param start Celda de inicio
-     * @param end   Celda de destino
-     * @return Lista de celdas que forman el camino (incluye start y end),
-     *         o lista vacía si no hay camino.
+     * Resultado de una ejecución de Dijkstra desde [start].
+     * @property dist       costo mínimo desde start a cada celda (INF si no se alcanza)
+     * @property prev       predecesor de cada celda en el camino de menor costo
+     * @property visitOrder celdas en el orden en que se sacaron de la cola (para animarlo)
      */
-    fun findPath(grid: Array<IntArray>, start: Cell, end: Cell): List<Cell> {
-        val rows = grid.size
-        val cols = grid[0].size
+    class Result(
+        val start: Cell,
+        val dist: Array<IntArray>,
+        val prev: Array<Array<Cell?>>,
+        val visitOrder: List<Cell>
+    ) {
+        fun distTo(cell: Cell): Int = dist[cell.row][cell.col]
+
+        /** Recorre prev desde [end] hasta start para armar el camino en orden start→end. */
+        fun pathTo(end: Cell): List<Cell> {
+            if (dist[end.row][end.col] == INF) return emptyList()
+            val path = ArrayList<Cell>()
+            var current: Cell? = end
+            while (current != null) {
+                path.add(current)
+                if (current == start) break
+                current = prev[current.row][current.col]
+            }
+            path.reverse()
+            return if (path.first() == start) path else emptyList()
+        }
+    }
+
+    /**
+     * Dijkstra desde [start] sobre la matriz de costos [cost].
+     * Si se da [target], se detiene al sacarlo de la cola (EARLY EXIT): su distancia
+     * ya es definitiva. Si no, calcula la distancia a TODAS las celdas.
+     */
+    fun run(cost: Array<IntArray>, start: Cell, target: Cell? = null): Result {
+        val rows = cost.size
+        val cols = cost[0].size
 
         // Tabla de distancias: infinito al principio
-        val dist = Array(rows) { IntArray(cols) { Int.MAX_VALUE } }
+        val dist = Array(rows) { IntArray(cols) { INF } }
         // Tabla de predecesores para reconstruir el camino
         val prev = Array(rows) { arrayOfNulls<Cell>(cols) }
+        val visitOrder = ArrayList<Cell>()
 
         dist[start.row][start.col] = 0
 
@@ -63,11 +98,12 @@ object Dijkstra {
         while (pq.isNotEmpty()) {
             val (d, curr) = pq.poll()
 
-            // EARLY EXIT: si llegamos al destino, ya terminamos
-            if (curr == end) break
-
             // Si esta entrada en la cola ya está desactualizada, ignorar
             if (d > dist[curr.row][curr.col]) continue
+            visitOrder.add(curr)
+
+            // EARLY EXIT: al sacar el destino de la cola su distancia ya es la mínima
+            if (curr == target) break
 
             // Explorar los 4 vecinos
             for (dir in DIRECTIONS) {
@@ -77,11 +113,12 @@ object Dijkstra {
                 // Verificar límites del grid
                 if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue
                 // Verificar que no sea pared
-                if (grid[nr][nc] == 1) continue
+                val w = cost[nr][nc]
+                if (w <= BLOCKED) continue
 
-                val newDist = dist[curr.row][curr.col] + 1  // Peso = 1 por paso
+                val newDist = d + w  // Peso = costo de entrar a la celda vecina
 
-                // RELAJACIÓN: si encontramos una ruta más corta, actualizar
+                // RELAJACIÓN: si encontramos una ruta más barata, actualizar
                 if (newDist < dist[nr][nc]) {
                     dist[nr][nc] = newDist
                     prev[nr][nc] = curr
@@ -90,40 +127,17 @@ object Dijkstra {
             }
         }
 
-        // Reconstruir el camino desde end hasta start (usando prev)
-        return reconstructPath(prev, start, end)
+        return Result(start, dist, prev, visitOrder)
     }
 
     /**
-     * Recorre la tabla prev desde el destino hasta el origen
-     * para obtener el camino completo en orden origen→destino.
+     * Calcula el camino de menor costo desde [start] hasta [end].
+     * @return Lista de celdas del camino (incluye start y end), o vacía si no hay camino.
      */
-    private fun reconstructPath(
-        prev: Array<Array<Cell?>>,
-        start: Cell,
-        end: Cell
-    ): List<Cell> {
-        val path = mutableListOf<Cell>()
-        var current: Cell? = end
+    fun findPath(cost: Array<IntArray>, start: Cell, end: Cell): List<Cell> =
+        run(cost, start, end).pathTo(end)
 
-        while (current != null) {
-            path.add(0, current) // Insertar al frente para invertir el orden
-            if (current == start) break
-            current = prev[current.row][current.col]
-        }
-
-        return if (path.isNotEmpty() && path.first() == start) path else emptyList()
-    }
-
-    /**
-     * Calcula solo el SIGUIENTE PASO hacia el destino.
-     * Útil para mover al enemigo un paso a la vez cada turno.
-     *
-     * @return La siguiente celda a la que debe moverse el enemigo,
-     *         o null si no hay camino.
-     */
-    fun nextStep(grid: Array<IntArray>, from: Cell, to: Cell): Cell? {
-        val path = findPath(grid, from, to)
-        return if (path.size >= 2) path[1] else null // path[0] es 'from', path[1] es el siguiente
-    }
+    /** Costo total de un camino: suma del costo de cada celda en la que se entra. */
+    fun pathCost(cost: Array<IntArray>, path: List<Cell>): Int =
+        path.drop(1).sumOf { cost[it.row][it.col] }
 }

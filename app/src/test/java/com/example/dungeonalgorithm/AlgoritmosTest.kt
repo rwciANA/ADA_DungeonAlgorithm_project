@@ -137,12 +137,12 @@ class AlgoritmosTest {
 
     @Test
     fun dijkstra_encuentraElCaminoMasCorto() {
-        // 0 = libre, 1 = pared. El camino más corto de (0,0) a (0,4) rodea la pared: 10 pasos
+        // 1 = suelo, 0 = pared. El camino más corto de (0,0) a (0,4) rodea la pared: 10 pasos
         val grid = arrayOf(
-            intArrayOf(0, 1, 0, 1, 0),
-            intArrayOf(0, 1, 0, 1, 0),
-            intArrayOf(0, 0, 0, 1, 0),
-            intArrayOf(1, 1, 0, 0, 0),
+            intArrayOf(1, 0, 1, 0, 1),
+            intArrayOf(1, 0, 1, 0, 1),
+            intArrayOf(1, 1, 1, 0, 1),
+            intArrayOf(0, 0, 1, 1, 1),
         )
         val path = Dijkstra.findPath(grid, Cell(0, 0), Cell(0, 4))
         assertEquals(11, path.size)  // 10 pasos = 11 celdas
@@ -151,13 +151,14 @@ class AlgoritmosTest {
         // Cada paso es a una celda vecina y libre
         for ((a, b) in path.zipWithNext()) {
             assertEquals(1, Math.abs(a.row - b.row) + Math.abs(a.col - b.col))
-            assertEquals(0, grid[b.row][b.col])
+            assertEquals(1, grid[b.row][b.col])
         }
+        assertEquals(10, Dijkstra.pathCost(grid, path))
     }
 
     @Test
     fun dijkstra_sinCaminoDevuelveListaVacia() {
-        val grid = arrayOf(intArrayOf(0, 1, 0))
+        val grid = arrayOf(intArrayOf(1, 0, 1))
         assertTrue(Dijkstra.findPath(grid, Cell(0, 0), Cell(0, 2)).isEmpty())
     }
 
@@ -176,15 +177,15 @@ class AlgoritmosTest {
 
     @Test
     fun generador_elEnemigoNoBorraLaSalida() {
-        // El jugador se queda quieto y el enemigo avanza hasta atraparlo; la salida debe seguir en el mapa
+        // El jugador se queda quieto y el enemigo avanza hasta atraparlo; la salida no cambia
         for (seed in 1L..200L) {
             val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
             d.generate()
+            val salida = d.exitPos
             var turnos = 0
             while (!d.moveEnemy() && turnos++ < 500) {
-                val celda = d.grid[d.exitPos.row][d.exitPos.col]
-                assertTrue("semilla $seed: la salida desapareció",
-                    celda == DungeonGenerator.EXIT || celda == DungeonGenerator.ENEMY)
+                assertEquals("semilla $seed: la salida se movió", salida, d.exitPos)
+                assertTrue(!d.isWall(d.exitPos))
             }
         }
     }

@@ -10,23 +10,23 @@ import kotlin.random.Random
  *                   y agrega unas aristas extra para formar ciclos
  *   3. Coloca jugador, salida y enemigos
  *   4. DIJKSTRA   → lo usa el enemigo cada turno
+ *
+ * El mapa (terrain) guarda SOLO el terreno, y cada número es el costo de entrar a la
+ * celda (0 = pared). El jugador, el enemigo y la salida se guardan aparte como
+ * posiciones: así el enemigo ya no puede "borrar" la salida al pasar por encima.
  */
 class DungeonGenerator(
     val cols: Int = 40,
     val rows: Int = 25,
     val seed: Long = System.currentTimeMillis()
 ) {
-    // Valores del grid
+    // Valores del terreno = costo de entrar a la celda
     companion object {
-        const val WALL = 1
-        const val FLOOR = 0
-        const val PLAYER = 2
-        const val EXIT = 3
-        const val ENEMY = 4
-        const val PATH = 5   // Para visualizar camino de Dijkstra
+        const val WALL = 0
+        const val FLOOR = 1
     }
 
-    var grid = Array(rows) { IntArray(cols) { WALL } }
+    var terrain = Array(rows) { IntArray(cols) { WALL } }
         private set
     var rooms = listOf<Room>()
         private set
@@ -52,16 +52,15 @@ class DungeonGenerator(
 
     /** Genera el mapa completo */
     fun generate() {
-        // Resetear grid
-        grid = Array(rows) { IntArray(cols) { WALL } }
+        // Resetear el mapa: todo pared
+        terrain = Array(rows) { IntArray(cols) { WALL } }
 
         // 1. BSP: partir el mapa recursivamente y poner una habitación en cada hoja.
         //    Las hojas no se solapan, así que las habitaciones tampoco (sin reintentos).
         bsp = BSP.generate(cols, rows, rng)
-
         rooms = bsp.rooms
 
-        // 2. Tallar las habitaciones en el grid
+        // 2. Tallar las habitaciones en el mapa
         for (room in rooms) carveRoom(room)
 
         // 3. KRUSKAL: conectar habitaciones con pasillos mínimos (MST)
@@ -73,7 +72,6 @@ class DungeonGenerator(
         // 4. Colocar al jugador en una habitación "callejón" (la de menos pasillos)
         val startRoom = chooseStartRoom()
         playerPos = Cell(startRoom.centerY(), startRoom.centerX())
-        grid[playerPos.row][playerPos.col] = PLAYER
 
         // 5. Colocar salida en la habitación más lejana al jugador
         val farthestRoom = rooms.maxByOrNull { r ->
@@ -82,10 +80,8 @@ class DungeonGenerator(
             dr * dr + dc * dc
         } ?: rooms.last()
         exitPos = Cell(farthestRoom.centerY(), farthestRoom.centerX())
-        grid[exitPos.row][exitPos.col] = EXIT
 
         // 6. Colocar enemigo en una habitación intermedia, distinta a la del jugador y la salida
-        //    (con pocas habitaciones rooms[size/2] podía ser la de la salida y la tapaba)
         val intermedias = rooms.filter { it != startRoom && it != farthestRoom }
         val enemyRoom = intermedias.getOrNull(intermedias.size / 2)
         enemyPos = if (enemyRoom != null) {
@@ -94,7 +90,6 @@ class DungeonGenerator(
             // Solo hay 1 o 2 habitaciones: el enemigo va a una esquina de la sala de salida
             Cell(farthestRoom.y, farthestRoom.x)
         }
-        grid[enemyPos.row][enemyPos.col] = ENEMY
     }
 
     /**
@@ -111,12 +106,12 @@ class DungeonGenerator(
         return candidates[rng.nextInt(candidates.size)]
     }
 
-    /** Dibuja una habitación (pone FLOORs) en el grid */
+    /** Dibuja una habitación (pone FLOORs) en el mapa */
     private fun carveRoom(room: Room) {
         for (r in room.y until room.y + room.height)
             for (c in room.x until room.x + room.width)
                 if (r in 0 until rows && c in 0 until cols)
-                    grid[r][c] = FLOOR
+                    terrain[r][c] = FLOOR
     }
 
     /** Dibuja un pasillo en L entre los centros de dos habitaciones */
@@ -129,12 +124,14 @@ class DungeonGenerator(
         // Pasillo horizontal primero, luego vertical
         val minC = minOf(c1, c2); val maxC = maxOf(c1, c2)
         for (c in minC..maxC)
-            if (r1 in 0 until rows && c in 0 until cols) grid[r1][c] = FLOOR
+            if (r1 in 0 until rows && c in 0 until cols) terrain[r1][c] = FLOOR
 
         val minR = minOf(r1, r2); val maxR = maxOf(r1, r2)
         for (r in minR..maxR)
-            if (r in 0 until rows && c2 in 0 until cols) grid[r][c2] = FLOOR
+            if (r in 0 until rows && c2 in 0 until cols) terrain[r][c2] = FLOOR
     }
+
+    fun isWall(cell: Cell) = terrain[cell.row][cell.col] == WALL
 
     // ================================================================
     // MECÁNICAS DE JUEGO (usan Dijkstra)
@@ -145,22 +142,15 @@ class DungeonGenerator(
 
     /** Mueve al jugador si la celda destino es transitable. */
     fun movePlayer(dRow: Int, dCol: Int): MoveResult {
-        val nr = playerPos.row + dRow
-        val nc = playerPos.col + dCol
-        if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) return MoveResult.BLOCKED
-        if (grid[nr][nc] == WALL) return MoveResult.BLOCKED
+        val target = Cell(playerPos.row + dRow, playerPos.col + dCol)
+        if (target.row !in 0 until rows || target.col !in 0 until cols) return MoveResult.BLOCKED
+        if (isWall(target)) return MoveResult.BLOCKED
 
-        // Caminar hacia el monstruo también es perder (antes se podía atravesar)
-        if (Cell(nr, nc) == enemyPos) return MoveResult.CAUGHT
+        // Caminar hacia el monstruo también es perder
+        if (target == enemyPos) return MoveResult.CAUGHT
 
-        val won = grid[nr][nc] == EXIT
-
-        // Limpiar posición anterior
-        grid[playerPos.row][playerPos.col] = FLOOR
-        playerPos = Cell(nr, nc)
-        grid[playerPos.row][playerPos.col] = PLAYER
-
-        return if (won) MoveResult.WON else MoveResult.MOVED
+        playerPos = target
+        return if (playerPos == exitPos) MoveResult.WON else MoveResult.MOVED
     }
 
     /**
@@ -168,38 +158,16 @@ class DungeonGenerator(
      * Devuelve true si el enemigo alcanzó al jugador (game over).
      */
     fun moveEnemy(): Boolean {
-        // Preparar grid sin jugador/enemigo para que Dijkstra funcione
-        val pathGrid = Array(rows) { r -> IntArray(cols) { c ->
-            when (grid[r][c]) {
-                WALL -> 1
-                else -> 0
-            }
-        }}
-
         // DIJKSTRA (una sola vez por turno): el camino completo sirve para visualizarlo
         // y su segunda celda es el siguiente paso del enemigo
-        currentPath = Dijkstra.findPath(pathGrid, enemyPos, playerPos)
+        currentPath = Dijkstra.findPath(terrain, enemyPos, playerPos)
         val next = currentPath.getOrNull(1) ?: return false
-
-        // Mover el enemigo (si estaba parado sobre la salida, la salida se restaura)
-        grid[enemyPos.row][enemyPos.col] = if (enemyPos == exitPos) EXIT else FLOOR
         enemyPos = next
-
-        return if (enemyPos == playerPos) {
-            true  // ¡El enemigo atrapó al jugador! GAME OVER
-        } else {
-            grid[enemyPos.row][enemyPos.col] = ENEMY
-            false
-        }
+        return enemyPos == playerPos  // true = ¡El enemigo atrapó al jugador! GAME OVER
     }
 
     /**
      * Calcula y devuelve el camino óptimo del jugador a la salida (modo ayuda).
      */
-    fun getPathToExit(): List<Cell> {
-        val pathGrid = Array(rows) { r -> IntArray(cols) { c ->
-            if (grid[r][c] == WALL) 1 else 0
-        }}
-        return Dijkstra.findPath(pathGrid, playerPos, exitPos)
-    }
+    fun getPathToExit(): List<Cell> = Dijkstra.findPath(terrain, playerPos, exitPos)
 }

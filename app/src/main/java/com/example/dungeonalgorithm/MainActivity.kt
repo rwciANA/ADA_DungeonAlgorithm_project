@@ -39,8 +39,8 @@ fun DungeonGameScreen() {
     // Estado del juego. El mapa se genera dentro de remember (antes se generaba en un
     // LaunchedEffect DESPUÉS del primer dibujo y el canvas podía quedarse todo en pared).
     var dungeon by remember { mutableStateOf(newDungeon()) }
-    // El grid de DungeonGenerator es un arreglo mutable que Compose NO observa: si solo
-    // cambia el grid, nada se vuelve a dibujar. Este contador sí es estado de Compose;
+    // El mapa (terrain) y las posiciones de DungeonGenerator NO son estado de Compose: si solo
+    // cambian ellos, nada se vuelve a dibujar. Este contador sí es estado de Compose;
     // se incrementa en cada cambio del mapa y el canvas lo lee, así se redibuja siempre.
     var version by remember { mutableIntStateOf(0) }
     var gameState by remember { mutableStateOf("playing") } // "playing", "won", "lost"
@@ -204,40 +204,34 @@ fun DungeonCanvas(
         val cellW = size.width / dungeon.cols
         val cellH = size.height / dungeon.rows
 
+        // 1) Terreno
         for (r in 0 until dungeon.rows) {
             for (c in 0 until dungeon.cols) {
-                val cell = Cell(r, c)
                 val color = when {
-                    cell in pathSet -> Color(0xFF60A0FF).copy(alpha = 0.5f) // Camino Dijkstra
-                    dungeon.grid[r][c] == DungeonGenerator.WALL   -> Color(0xFF2A2A5A)
-                    dungeon.grid[r][c] == DungeonGenerator.PLAYER -> Color(0xFF40A0FF)
-                    dungeon.grid[r][c] == DungeonGenerator.EXIT   -> Color(0xFFFF8000)
-                    dungeon.grid[r][c] == DungeonGenerator.ENEMY  -> Color(0xFFFF3030)
-                    dungeon.grid[r][c] == DungeonGenerator.FLOOR  -> Color(0xFFBBB090)
+                    Cell(r, c) in pathSet -> Color(0xFF60A0FF).copy(alpha = 0.5f) // Camino Dijkstra
+                    dungeon.terrain[r][c] == DungeonGenerator.WALL -> Color(0xFF2A2A5A)
                     else -> Color(0xFFBBB090)
                 }
-
                 drawRect(
                     color = color,
                     topLeft = Offset(c * cellW, r * cellH),
                     size = Size(cellW - 1f, cellH - 1f)
                 )
-
-                // Iconos para jugador, enemigo y salida
-                when (dungeon.grid[r][c]) {
-                    DungeonGenerator.PLAYER -> drawCircle(
-                        Color(0xFFFFFFFF),
-                        radius = minOf(cellW, cellH) * 0.3f,
-                        center = Offset(c * cellW + cellW / 2, r * cellH + cellH / 2)
-                    )
-                    DungeonGenerator.ENEMY -> drawCircle(
-                        Color(0xFFFFFF00),
-                        radius = minOf(cellW, cellH) * 0.3f,
-                        center = Offset(c * cellW + cellW / 2, r * cellH + cellH / 2)
-                    )
-                }
             }
         }
+
+        // 2) Salida, jugador y enemigo (se guardan como posiciones, encima del terreno)
+        fun drawEntity(cell: Cell, fill: Color, dot: Color?) {
+            drawRect(fill, Offset(cell.col * cellW, cell.row * cellH), Size(cellW - 1f, cellH - 1f))
+            if (dot != null) drawCircle(
+                dot,
+                radius = minOf(cellW, cellH) * 0.3f,
+                center = Offset(cell.col * cellW + cellW / 2, cell.row * cellH + cellH / 2)
+            )
+        }
+        drawEntity(dungeon.exitPos, Color(0xFFFF8000), null)
+        drawEntity(dungeon.playerPos, Color(0xFF40A0FF), Color.White)
+        drawEntity(dungeon.enemyPos, Color(0xFFFF3030), Color(0xFFFFFF00))
     }
 }
 
