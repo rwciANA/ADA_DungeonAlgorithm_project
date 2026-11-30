@@ -162,6 +162,105 @@ class AlgoritmosTest {
         assertTrue(Dijkstra.findPath(grid, Cell(0, 0), Cell(0, 2)).isEmpty())
     }
 
+    @Test
+    fun dijkstra_prefiereElCaminoBaratoAunqueTengaMasPasos() {
+        // De (0,0) a (0,2): por el agua son 2 pasos pero cuesta 5+1 = 6;
+        // rodeando por abajo son 4 pasos y cuesta 4. Un BFS elegiría el agua.
+        val grid = arrayOf(
+            intArrayOf(1, 5, 1),
+            intArrayOf(1, 1, 1),
+        )
+        val path = Dijkstra.findPath(grid, Cell(0, 0), Cell(0, 2))
+        assertEquals(listOf(Cell(0, 0), Cell(1, 0), Cell(1, 1), Cell(1, 2), Cell(0, 2)), path)
+        assertEquals(4, Dijkstra.pathCost(grid, path))
+    }
+
+    /** Referencia simple: relajar todas las aristas hasta que nada cambie (Bellman-Ford). */
+    private fun distanciasReferencia(grid: Array<IntArray>, start: Cell): Array<IntArray> {
+        val inf = Int.MAX_VALUE
+        val d = Array(grid.size) { IntArray(grid[0].size) { inf } }
+        d[start.row][start.col] = 0
+        var cambio = true
+        while (cambio) {
+            cambio = false
+            for (r in grid.indices) for (c in grid[0].indices) {
+                if (d[r][c] == inf) continue
+                for (dir in Dijkstra.DIRECTIONS) {
+                    val nr = r + dir.row; val nc = c + dir.col
+                    if (nr !in grid.indices || nc !in grid[0].indices || grid[nr][nc] == 0) continue
+                    if (d[r][c] + grid[nr][nc] < d[nr][nc]) { d[nr][nc] = d[r][c] + grid[nr][nc]; cambio = true }
+                }
+            }
+        }
+        return d
+    }
+
+    @Test
+    fun dijkstra_conPesosIgualQueReferencia() {
+        val rng = Random(11)
+        val costos = intArrayOf(0, 1, 1, 1, 3, 5)  // pared, suelo (más probable), lodo, agua
+        repeat(60) {
+            val filas = rng.nextInt(3, 12); val columnas = rng.nextInt(3, 12)
+            val grid = Array(filas) { IntArray(columnas) { costos[rng.nextInt(costos.size)] } }
+            grid[0][0] = 1
+            val res = Dijkstra.run(grid, Cell(0, 0))
+            val ref = distanciasReferencia(grid, Cell(0, 0))
+            for (r in grid.indices) for (c in grid[0].indices) {
+                assertEquals(ref[r][c], res.dist[r][c])
+                // el camino reconstruido cuesta exactamente la distancia
+                if (ref[r][c] != Int.MAX_VALUE) assertEquals(ref[r][c], Dijkstra.pathCost(grid, res.pathTo(Cell(r, c))))
+            }
+        }
+    }
+
+    // ---------------- TERRENO ----------------
+
+    @Test
+    fun terreno_elEnemigoPierdeTurnosEnElAgua() {
+        // Pasillo: E agua suelo suelo suelo J. El enemigo entra al agua y se queda 4 turnos.
+        val map = arrayOf(intArrayOf(1, 5, 1, 1, 1, 1))
+        val d = DungeonGenerator(cols = 6, rows = 1, seed = 1)
+        d.loadForTest(map, player = Cell(0, 5), enemy = Cell(0, 0), exit = Cell(0, 5))
+        assertTrue(!d.moveEnemy())
+        assertEquals(Cell(0, 1), d.enemyPos)
+        repeat(4) {
+            assertTrue(d.enemyStuck > 0)
+            d.moveEnemy()
+            assertEquals("atascado no se mueve", Cell(0, 1), d.enemyPos)
+        }
+        d.moveEnemy()
+        assertEquals(Cell(0, 2), d.enemyPos)
+    }
+
+    @Test
+    fun terreno_elJugadorEnElLodoLeDaTresMovimientosAlEnemigo() {
+        val map = arrayOf(intArrayOf(1, 1, 1, 1, 1, 1, 3, 1))
+        val d = DungeonGenerator(cols = 8, rows = 1, seed = 1)
+        d.loadForTest(map, player = Cell(0, 5), enemy = Cell(0, 0), exit = Cell(0, 7))
+        val t = d.playTurn(0, 1)  // el jugador entra al lodo
+        assertEquals(DungeonGenerator.MoveResult.MOVED, t.result)
+        assertEquals(3, t.turnsSpent)
+        assertEquals(Cell(0, 3), d.enemyPos)  // el enemigo avanzó 3 celdas de suelo
+    }
+
+    @Test
+    fun terreno_hayLodoYAguaYElMapaSigueConectado() {
+        var conLodo = 0; var conAgua = 0
+        for (seed in 1L..200L) {
+            val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
+            d.generate()
+            val celdas = d.terrain.flatMap { it.toList() }
+            if (DungeonGenerator.MUD in celdas) conLodo++
+            if (DungeonGenerator.WATER in celdas) conAgua++
+            // todas las celdas transitables se alcanzan desde el jugador
+            val res = Dijkstra.run(d.terrain, d.playerPos)
+            for (r in 0 until d.rows) for (c in 0 until d.cols)
+                if (d.terrain[r][c] != DungeonGenerator.WALL)
+                    assertTrue("semilla $seed: celda aislada", res.dist[r][c] != Dijkstra.INF)
+        }
+        assertTrue(conLodo > 180 && conAgua > 150)
+    }
+
     // ---------------- GENERADOR ----------------
 
     @Test

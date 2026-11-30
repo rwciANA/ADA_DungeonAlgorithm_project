@@ -59,26 +59,24 @@ fun DungeonGameScreen() {
 
     fun onPlayerMove(dRow: Int, dCol: Int) {
         if (gameState != "playing") return
-        when (dungeon.movePlayer(dRow, dCol)) {
+        val turn = dungeon.playTurn(dRow, dCol)
+        if (turn.result == DungeonGenerator.MoveResult.BLOCKED) return  // chocar con una pared no gasta el turno
+        version++  // algo cambió: hay que redibujar
+        when (turn.result) {
             DungeonGenerator.MoveResult.WON -> {
-                version++
                 gameState = "won"
                 statusMsg = "¡VICTORIA! 🏆 Escapaste de la mazmorra"
-                return
             }
             DungeonGenerator.MoveResult.CAUGHT -> {
                 gameState = "lost"
-                statusMsg = "GAME OVER 💀 Caminaste hacia el monstruo"
-                return
+                statusMsg = "GAME OVER 💀 El monstruo te atrapó"
             }
-            DungeonGenerator.MoveResult.BLOCKED -> return  // chocar con una pared no gasta el turno
-            DungeonGenerator.MoveResult.MOVED -> {}
-        }
-        version++  // el jugador se movió: hay que redibujar
-        val lost = dungeon.moveEnemy()
-        if (lost) {
-            gameState = "lost"
-            statusMsg = "GAME OVER 💀 El monstruo te atrapó"
+            else -> statusMsg = when {
+                turn.turnsSpent == DungeonGenerator.WATER -> "🌊 Agua: perdiste ${turn.turnsSpent} turnos"
+                turn.turnsSpent == DungeonGenerator.MUD -> "🟫 Lodo: perdiste ${turn.turnsSpent} turnos"
+                dungeon.enemyStuck > 0 -> "El monstruo está atascado (${dungeon.enemyStuck} turnos)"
+                else -> "¡Encuentra la salida! 🗝️"
+            }
         }
         if (showPath) highlightPath = dungeon.getPathToExit()
     }
@@ -128,16 +126,25 @@ fun DungeonGameScreen() {
 
         Spacer(Modifier.height(8.dp))
 
-        // === LEYENDA ===
+        // === LEYENDA === (el número es el costo en turnos de entrar a la celda)
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            LegendItem(Color(0xFF4040C0), "Pared")
-            LegendItem(Color(0xFFD0C090), "Suelo")
-            LegendItem(Color(0xFF40A0FF), "Jugador")
-            LegendItem(Color(0xFFFF8000), "Salida")
-            LegendItem(Color(0xFFFF3030), "Enemigo")
+            LegendItem(WALL_COLOR, "Pared")
+            LegendItem(FLOOR_COLOR, "Suelo (1)")
+            LegendItem(MUD_COLOR, "Lodo (3)")
+            LegendItem(WATER_COLOR, "Agua (5)")
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            LegendItem(PLAYER_COLOR, "Jugador")
+            LegendItem(EXIT_COLOR, "Salida")
+            LegendItem(ENEMY_COLOR, "Enemigo")
+            LegendItem(PATH_COLOR, "Ruta")
         }
 
         Spacer(Modifier.height(10.dp))
@@ -187,6 +194,16 @@ fun DungeonGameScreen() {
     }
 }
 
+// Colores del mapa (los mismos en el canvas y en la leyenda)
+val WALL_COLOR = Color(0xFF2A2A5A)
+val FLOOR_COLOR = Color(0xFFBBB090)
+val MUD_COLOR = Color(0xFF7A5230)
+val WATER_COLOR = Color(0xFF2F6FB0)
+val PLAYER_COLOR = Color(0xFF30C0E0)
+val EXIT_COLOR = Color(0xFFFF8000)
+val ENEMY_COLOR = Color(0xFFFF3030)
+val PATH_COLOR = Color(0xFF9CFF57).copy(alpha = 0.55f)
+
 private fun newDungeon() = DungeonGenerator(cols = 35, rows = 22).apply { generate() }
 
 @Composable
@@ -207,13 +224,19 @@ fun DungeonCanvas(
         // 1) Terreno
         for (r in 0 until dungeon.rows) {
             for (c in 0 until dungeon.cols) {
-                val color = when {
-                    Cell(r, c) in pathSet -> Color(0xFF60A0FF).copy(alpha = 0.5f) // Camino Dijkstra
-                    dungeon.terrain[r][c] == DungeonGenerator.WALL -> Color(0xFF2A2A5A)
-                    else -> Color(0xFFBBB090)
+                val color = when (dungeon.terrain[r][c]) {
+                    DungeonGenerator.WALL -> WALL_COLOR
+                    DungeonGenerator.MUD -> MUD_COLOR
+                    DungeonGenerator.WATER -> WATER_COLOR
+                    else -> FLOOR_COLOR
                 }
                 drawRect(
                     color = color,
+                    topLeft = Offset(c * cellW, r * cellH),
+                    size = Size(cellW - 1f, cellH - 1f)
+                )
+                if (Cell(r, c) in pathSet) drawRect(  // Camino Dijkstra encima del terreno
+                    color = PATH_COLOR,
                     topLeft = Offset(c * cellW, r * cellH),
                     size = Size(cellW - 1f, cellH - 1f)
                 )
@@ -229,9 +252,10 @@ fun DungeonCanvas(
                 center = Offset(cell.col * cellW + cellW / 2, cell.row * cellH + cellH / 2)
             )
         }
-        drawEntity(dungeon.exitPos, Color(0xFFFF8000), null)
-        drawEntity(dungeon.playerPos, Color(0xFF40A0FF), Color.White)
-        drawEntity(dungeon.enemyPos, Color(0xFFFF3030), Color(0xFFFFFF00))
+        drawEntity(dungeon.exitPos, EXIT_COLOR, null)
+        drawEntity(dungeon.playerPos, PLAYER_COLOR, Color.White)
+        // Enemigo atascado: punto gris en vez de amarillo
+        drawEntity(dungeon.enemyPos, ENEMY_COLOR, if (dungeon.enemyStuck > 0) Color.Gray else Color(0xFFFFFF00))
     }
 }
 
