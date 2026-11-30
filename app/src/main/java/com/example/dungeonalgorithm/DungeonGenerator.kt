@@ -9,7 +9,7 @@ import kotlin.random.Random
  *   2. KRUSKAL    → conecta habitaciones con pasillos (ordena las aristas con Merge Sort)
  *                   y agrega unas aristas extra para formar ciclos
  *   3. Reparte manchas de lodo y agua (terreno con costo)
- *   4. Coloca jugador, salida y enemigos
+ *   4. Coloca jugador, salida, enemigo y tesoros (para la MOCHILA 0/1)
  *   5. DIJKSTRA   → lo usa el enemigo cada turno (ruta de menor costo)
  *
  * El mapa (terrain) guarda SOLO el terreno, y cada número es el costo de entrar a la
@@ -24,6 +24,9 @@ import kotlin.random.Random
  *   jugador puede usar el terreno: si el monstruo tiene que cruzar agua para
  *   alcanzarte, pierde turnos que tú puedes aprovechar.
  */
+/** Un tesoro en el mapa: un ítem de la mochila en una celda. */
+data class Treasure(val item: KnapsackItem, val cell: Cell)
+
 class DungeonGenerator(
     val cols: Int = 40,
     val rows: Int = 25,
@@ -72,6 +75,15 @@ class DungeonGenerator(
      * peligroso de [playerRoute]. Si es >= 0 el enemigo no puede alcanzarlo en esa ruta.
      */
     var enemySlack = 0
+        private set
+    /** Tesoros que todavía están en el mapa */
+    var treasures = listOf<Treasure>()
+        private set
+    /** Tesoros que el jugador ya recogió (en orden) */
+    var collected = listOf<KnapsackItem>()
+        private set
+    /** Capacidad W de la mochila al escapar */
+    var capacity = 0
         private set
     /** Turnos que el enemigo duerme al empezar */
     var enemySleep = 0
@@ -122,6 +134,37 @@ class DungeonGenerator(
         playerRoute = fromPlayer.pathTo(exitPos)
         placeEnemy(startRoom)
         enemyStuck = 0
+
+        // 8. Tesoros para la MOCHILA 0/1: uno por sala (menos la inicial). Se ponen después
+        //    del enemigo, así que no cambian el balance: desviarse por ellos es decisión
+        //    (y riesgo) del jugador.
+        placeTreasures(startRoom)
+    }
+
+    /** Nombres de los tesoros (se barajan con la semilla) */
+    private val TREASURE_NAMES = listOf(
+        "Corona", "Cáliz", "Espada", "Gema", "Pergamino", "Amuleto",
+        "Escudo", "Anillo", "Cofre", "Grimorio", "Collar", "Daga"
+    )
+
+    private fun placeTreasures(startRoom: Room) {
+        val names = TREASURE_NAMES.shuffled(rng)
+        val placed = ArrayList<Treasure>()
+        for (room in rooms) {
+            if (room == startRoom) continue
+            val free = ArrayList<Cell>()
+            for (r in room.y until room.y + room.height) for (c in room.x until room.x + room.width) {
+                val cell = Cell(r, c)
+                if (terrain[r][c] != WALL && cell != exitPos && cell != enemyPos && cell != playerPos) free.add(cell)
+            }
+            if (free.isEmpty()) continue
+            val item = KnapsackItem(names[placed.size % names.size], rng.nextInt(1, 8), rng.nextInt(2, 16))
+            placed.add(Treasure(item, free[rng.nextInt(free.size)]))
+        }
+        treasures = placed
+        collected = emptyList()
+        // La mochila aguanta un poco menos de la mitad del peso total: hay que elegir
+        capacity = maxOf(1, placed.sumOf { it.item.weight } * 45 / 100)
     }
 
     /**
@@ -273,7 +316,7 @@ class DungeonGenerator(
     enum class MoveResult { BLOCKED, MOVED, WON, CAUGHT }
 
     /** Resultado de un turno completo: qué pasó y cuántos turnos costó el paso del jugador. */
-    data class TurnResult(val result: MoveResult, val turnsSpent: Int = 0)
+    data class TurnResult(val result: MoveResult, val turnsSpent: Int = 0, val treasure: KnapsackItem? = null)
 
     /**
      * Un turno completo: el jugador intenta moverse y, si entró a una celda de costo k,
@@ -282,12 +325,21 @@ class DungeonGenerator(
     fun playTurn(dRow: Int, dCol: Int): TurnResult {
         val moved = movePlayer(dRow, dCol)
         if (moved != MoveResult.MOVED) return TurnResult(moved, if (moved == MoveResult.WON) 1 else 0)
+        val treasure = pickUpTreasure()
 
         val turns = terrain[playerPos.row][playerPos.col]
         repeat(turns) {
-            if (moveEnemy()) return TurnResult(MoveResult.CAUGHT, turns)
+            if (moveEnemy()) return TurnResult(MoveResult.CAUGHT, turns, treasure)
         }
-        return TurnResult(MoveResult.MOVED, turns)
+        return TurnResult(MoveResult.MOVED, turns, treasure)
+    }
+
+    /** Si hay un tesoro donde está el jugador, lo recoge. */
+    private fun pickUpTreasure(): KnapsackItem? {
+        val t = treasures.firstOrNull { it.cell == playerPos } ?: return null
+        treasures = treasures - t
+        collected = collected + t.item
+        return t.item
     }
 
     /** Mueve al jugador si la celda destino es transitable. */

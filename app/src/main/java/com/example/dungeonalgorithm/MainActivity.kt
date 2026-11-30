@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,6 +76,8 @@ fun DungeonGameScreen() {
                 statusMsg = "GAME OVER 💀 El monstruo te atrapó"
             }
             else -> statusMsg = when {
+                turn.treasure != null ->
+                    "💰 ${turn.treasure.name} (peso ${turn.treasure.weight}, valor ${turn.treasure.value})"
                 turn.turnsSpent == DungeonGenerator.WATER -> "🌊 Agua: perdiste ${turn.turnsSpent} turnos"
                 turn.turnsSpent == DungeonGenerator.MUD -> "🟫 Lodo: perdiste ${turn.turnsSpent} turnos"
                 dungeon.enemySleep > 0 -> "💤 El monstruo despierta en ${dungeon.enemySleep} turnos"
@@ -119,6 +122,14 @@ fun DungeonGameScreen() {
             modifier = Modifier.padding(horizontal = 8.dp)
         )
 
+        // Mochila: tesoros recogidos y capacidad W
+        Text(
+            "🎒 ${dungeon.collected.size} tesoros (peso ${dungeon.collected.sumOf { it.weight }}, " +
+                "valor ${dungeon.collected.sumOf { it.value }}) · la mochila aguanta W = ${dungeon.capacity}",
+            color = Color(0xFFE0C080),
+            fontSize = 12.sp
+        )
+
         Spacer(Modifier.height(8.dp))
 
         // === CANVAS DEL MAPA ===
@@ -152,6 +163,7 @@ fun DungeonGameScreen() {
             LegendItem(PLAYER_COLOR, "Jugador")
             LegendItem(EXIT_COLOR, "Salida")
             LegendItem(ENEMY_COLOR, "Enemigo")
+            LegendItem(TREASURE_COLOR, "Tesoro")
             LegendItem(PATH_COLOR, "Ruta")
         }
 
@@ -215,6 +227,7 @@ val WATER_COLOR = Color(0xFF2F6FB0)
 val PLAYER_COLOR = Color(0xFF30C0E0)
 val EXIT_COLOR = Color(0xFFFF8000)
 val ENEMY_COLOR = Color(0xFFFF3030)
+val TREASURE_COLOR = Color(0xFFFFD700)
 val PATH_COLOR = Color(0xFF9CFF57).copy(alpha = 0.55f)
 
 /** Usos de "Ver ruta" por partida y cuántos movimientos dura visible cada uso */
@@ -272,6 +285,14 @@ fun DungeonCanvas(
                 radius = minOf(cellW, cellH) * 0.3f,
                 center = Offset(cell.col * cellW + cellW / 2, cell.row * cellH + cellH / 2)
             )
+        }
+        // Tesoros: rombo dorado
+        for (t in dungeon.treasures) {
+            val cx = t.cell.col * cellW + cellW / 2; val cy = t.cell.row * cellH + cellH / 2
+            val rr = minOf(cellW, cellH) * 0.38f
+            drawPath(Path().apply {
+                moveTo(cx, cy - rr); lineTo(cx + rr, cy); lineTo(cx, cy + rr); lineTo(cx - rr, cy); close()
+            }, TREASURE_COLOR)
         }
         drawEntity(dungeon.exitPos, EXIT_COLOR, null)
         drawEntity(dungeon.playerPos, PLAYER_COLOR, Color.White)

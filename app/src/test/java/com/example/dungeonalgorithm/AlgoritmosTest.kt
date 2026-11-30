@@ -389,6 +389,29 @@ class AlgoritmosTest {
     }
 
     @Test
+    fun tesoros_unoPorSalaYSeRecogenAlPisarlos() {
+        for (seed in 1L..100L) {
+            val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
+            d.generate()
+            assertEquals("semilla $seed", d.rooms.size - 1, d.treasures.size)
+            assertTrue(d.capacity in 1 until d.treasures.sumOf { it.item.weight })
+            val celdas = d.treasures.map { it.cell }
+            assertEquals(celdas.size, celdas.toSet().size)
+            assertTrue(celdas.none { it == d.exitPos || it == d.enemyPos || it == d.playerPos || d.isWall(it) })
+        }
+        // Caso a mano: pisar el tesoro lo pasa a la mochila
+        val d = DungeonGenerator(cols = 35, rows = 22, seed = 4)
+        d.generate()
+        val t = d.treasures.first()
+        val vecino = Dijkstra.findPath(d.terrain, d.playerPos, t.cell).let { it[it.size - 2] }
+        d.loadForTest(d.terrain, vecino, d.enemyPos, d.exitPos)
+        val res = d.playTurn(t.cell.row - vecino.row, t.cell.col - vecino.col)
+        assertEquals(t.item, res.treasure)
+        assertEquals(listOf(t.item), d.collected)
+        assertTrue(t !in d.treasures)
+    }
+
+    @Test
     fun generador_elEnemigoNoBorraLaSalida() {
         // El jugador se queda quieto y el enemigo avanza hasta atraparlo; la salida no cambia
         for (seed in 1L..200L) {
