@@ -50,6 +50,9 @@ fun DungeonGameScreen() {
     var hintTurns by remember { mutableIntStateOf(0) }
     var statusMsg by remember { mutableStateOf(startMessage(dungeon)) }
     var highlightPath by remember { mutableStateOf(listOf<Cell>()) }
+    // Mochila al ganar: "none" → "choose" (checkboxes) → "result" (comparación con la DP)
+    var knapsackStage by remember { mutableStateOf("none") }
+    var playerSelection by remember { mutableStateOf<KnapsackSelection?>(null) }
 
     fun resetGame() {
         dungeon = newDungeon()
@@ -59,6 +62,8 @@ fun DungeonGameScreen() {
         hintsLeft = MAX_HINTS
         hintTurns = 0
         highlightPath = emptyList()
+        knapsackStage = "none"
+        playerSelection = null
     }
 
     fun onPlayerMove(dRow: Int, dCol: Int) {
@@ -70,6 +75,7 @@ fun DungeonGameScreen() {
             DungeonGenerator.MoveResult.WON -> {
                 gameState = "won"
                 statusMsg = "¡VICTORIA! 🏆 Escapaste de la mazmorra"
+                if (dungeon.collected.isNotEmpty()) knapsackStage = "choose"
             }
             DungeonGenerator.MoveResult.CAUGHT -> {
                 gameState = "lost"
@@ -184,9 +190,27 @@ fun DungeonGameScreen() {
 
         Spacer(Modifier.height(8.dp))
 
+        // === MOCHILA (al ganar) ===
+        when (knapsackStage) {
+            "choose" -> KnapsackChoiceDialog(dungeon.collected, dungeon.capacity) { chosen ->
+                val sel = Knapsack.selectionOf(dungeon.collected, chosen)
+                playerSelection = sel
+                val best = Knapsack.solve(dungeon.collected, dungeon.capacity).best.totalValue
+                statusMsg = "¡VICTORIA! 🏆 Te llevaste valor ${sel.totalValue} (óptimo: $best)"
+                knapsackStage = "result"
+            }
+            "result" -> playerSelection?.let { sel ->
+                KnapsackResultDialog(dungeon.collected, dungeon.capacity, sel) { knapsackStage = "none" }
+            }
+        }
+
         // === BOTONES INFERIORES ===
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (gameState != "playing") {
+                if (playerSelection != null) Button(
+                    onClick = { knapsackStage = "result" },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5050A0))
+                ) { Text("📊 Mochila") }
                 Button(
                     onClick = { resetGame() },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A7C59))
