@@ -1,7 +1,6 @@
 package com.example.dungeonalgorithm
 
 import kotlin.math.abs
-import kotlin.math.sqrt
 
 /** Representa una habitación rectangular en el mapa de la mazmorra */
 data class Room(
@@ -17,12 +16,17 @@ data class Room(
     fun centerX() = x + width / 2
     fun centerY() = y + height / 2
 
-    /** Distancia Euclidiana entre centros de dos habitaciones */
-    fun distanceTo(other: Room): Double {
-        val dx = (centerX() - other.centerX()).toDouble()
-        val dy = (centerY() - other.centerY()).toDouble()
-        return sqrt(dx * dx + dy * dy)
-    }
+    /**
+     * Distancia Manhattan entre centros: |dx| + |dy|.
+     * Es exactamente lo que mide (en celdas) el pasillo en L que las une,
+     * por eso es el peso correcto para Kruskal (la Euclidiana subestimaba las diagonales).
+     */
+    fun manhattanTo(other: Room): Int =
+        abs(centerX() - other.centerX()) + abs(centerY() - other.centerY())
+
+    /** ¿La celda está dentro de la habitación? */
+    fun contains(cell: Cell) =
+        cell.col in x until x + width && cell.row in y until y + height
 
     /** Verifica si dos habitaciones se solapan (con margen de 1 celda) */
     fun overlaps(other: Room): Boolean {

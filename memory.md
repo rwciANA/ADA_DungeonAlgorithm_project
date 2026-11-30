@@ -1,484 +1,238 @@
 # 🏰 memory.md — Todo lo que necesitas saber sobre DungeonAlgorithm
 
-> Este documento explica el juego completo: qué hace, por qué, cómo está organizado
-> y dónde vive cada algoritmo. Léelo de arriba a abajo una vez y ya entiendes el 100%.
+> Explica el juego completo: qué hace, cómo está organizado, dónde vive cada algoritmo y
+> cómo defenderlo en la exposición. El README tiene el resumen. Aquí está el detalle.
 
 ---
 
-## 📁 Mapa de archivos del proyecto
+## 👥 Asignación de algoritmos por integrante
+
+| Algoritmo | Técnica | Archivo | Integrante |
+|---|---|---|---|
+| BSP | Divide y vencerás | `BSP.kt` | **Gael Huamani** |
+| Kruskal + Union-Find + Merge Sort | Voraz | `Kruskal.kt`, `MergeSort.kt` | **rwciANA** |
+| Dijkstra con terreno | Grafos | `Dijkstra.kt` | **Johan Vilca** |
+| Mochila 0/1 | Programación dinámica | `Knapsack.kt`, `KnapsackDialogs.kt` | **Elkin Ramos** |
+
+---
+
+## 📁 Mapa de archivos
 
 ```
 app/src/main/java/com/example/dungeonalgorithm/
-│
-├── Room.kt             → Define qué es una "habitación"
-├── MergeSort.kt        → ALGORITMO 1: ordena las habitaciones
-├── Kruskal.kt          → ALGORITMO 2: conecta habitaciones con pasillos
-├── Dijkstra.kt         → ALGORITMO 3: busca el camino más corto
-├── DungeonGenerator.kt → Motor del juego (usa los 3 algoritmos)
-└── MainActivity.kt     → Pantalla visual (lo que el usuario ve y toca)
+├── Room.kt              Sala: centro, manhattanTo, contains, overlaps
+├── BSP.kt               ALGORITMO 1: parte el mapa y pone una sala por hoja
+├── MergeSort.kt         Merge Sort genérico (lo usan Kruskal y el voraz de la mochila)
+├── Kruskal.kt           ALGORITMO 2: Union-Find + Kruskal (MST + aristas extra)
+├── Dijkstra.kt          ALGORITMO 3: camino de menor costo en el grid con terreno
+├── Knapsack.kt          ALGORITMO 4: mochila 0/1 (tabla, reconstrucción, voraz)
+├── DungeonGenerator.kt  Motor: genera el mapa y aplica las reglas de cada turno
+├── MainActivity.kt      Pantalla del juego (Compose): mapa, leyenda, D-pad, botones
+├── KnapsackDialogs.kt   "¿Llevar o soltar?" (en la partida) y resultado DP / voraz (al ganar)
+└── AlgorithmMode.kt     Modo algoritmo: animación paso a paso de la generación
+app/src/test/java/com/example/dungeonalgorithm/AlgoritmosTest.kt   Pruebas
 ```
 
 ---
 
-## 🌊 Flujo del juego de inicio a fin
+## 🌊 Flujo de `DungeonGenerator.generate()`
 
 ```
-Usuario abre la app
-        │
-        ▼
-MainActivity crea DungeonGenerator
-        │
-        ▼
-dungeon.generate() ──────────────────────────────────────────┐
-        │                                                     │
-        ├─ 1. generateRooms()   → Crea habitaciones random   │
-        │                                                     │
-        ├─ 2. MergeSort         → Ordena por área            │
-        │                                                     │  GENERACIÓN
-        ├─ 3. carveRoom()       → Dibuja rooms en el grid    │  DEL MAPA
-        │                                                     │
-        ├─ 4. Kruskal           → Genera los pasillos        │
-        │                                                     │
-        ├─ 5. carveCorridor()   → Dibuja pasillos en grid    │
-        │                                                     │
-        └─ 6. Coloca jugador, salida y enemigo ───────────────┘
-                │
-                ▼
-        Juego activo: el usuario presiona ▲▼◀▶
-                │
-                ▼
-        onPlayerMove(dRow, dCol)
-                │
-                ├─ movePlayer() → mueve el jugador 1 celda
-                │       └─ ¿llegó a EXIT? → ¡VICTORIA!
-                │
-                └─ moveEnemy() ← usa DIJKSTRA cada turno
-                        └─ ¿alcanzó al jugador? → GAME OVER
+1. BSP.generate()            → zonas, cortes y una sala por hoja (sin solapes)
+2. carveRoom()               → talla las salas (suelo = 1)
+3. Kruskal.build()           → MST (n-1 pasillos) + aristas extra (ciclos)
+   carveCorridor()           → talla cada pasillo en L
+4. placeTerrain()            → manchas de lodo (3) y agua (5) sobre el suelo
+5. chooseStartRoom()         → jugador en la sala con menos pasillos
+6. Dijkstra.run(jugador)     → distancia real a todas las celdas (fromPlayer)
+   farthestFloorCell()       → salida en la celda de suelo más lejana
+7. placeEnemy()              → enemigo lejos y con holgura; calcula cuántos turnos duerme
+8. placeTreasures()          → 4–5 tesoros sobre la ruta óptima + uno por sala lejos de ella; W fija
+```
+
+Todo usa la misma semilla (`rng`): **misma semilla = mismo mapa**.
+
+### El mapa
+
+`terrain[fila][columna]` guarda **solo el terreno** y cada número es el **costo de entrar** a
+la celda:
+
+| Valor | Terreno | Color |
+|---|---|---|
+| 0 | Pared (no se puede entrar) | azul oscuro |
+| 1 | Suelo | arena |
+| 3 | Lodo | marrón |
+| 5 | Agua | azul |
+
+El jugador, el enemigo, la salida y los tesoros son **posiciones aparte** (`playerPos`,
+`enemyPos`, `exitPos`, `treasures`). Antes estaban mezclados en el grid y el enemigo podía
+"borrar" la salida.
+
+---
+
+## 1️⃣ BSP — `BSP.kt` (Gael Huamani)
+
+```
+split(zona):
+  si no caben dos hojas (ancho < 2·8 y alto < 2·6) → HOJA (caso base)
+  si es más ancha que alta → corte vertical en una columna al azar
+  si es más alta que ancha → corte horizontal
+  split(mitad 1); split(mitad 2)
+placeRoom(hoja): sala al azar dentro de la hoja, con 1 celda de margen
+```
+
+- **Por qué no hay solapes:** las hojas son rectángulos disjuntos que cubren el mapa, y cada
+  sala queda estrictamente dentro de su hoja. Entre dos salas hay al menos 2 paredes.
+- **Resultado:** `BspResult(leaves, rooms, cuts)`; los cortes se guardan para el modo algoritmo.
+- **Complejidad:** O(h) para h hojas (árbol binario con 2h − 1 nodos), profundidad O(log área).
+- **Antes:** salas al azar con reintentos. Podía salir con 0 o 1 sala.
+
+## 2️⃣ Kruskal + Union-Find + Merge Sort — `Kruskal.kt`, `MergeSort.kt` (rwciANA)
+
+```
+aristas = todos los pares de salas, peso = |dx| + |dy| entre centros (Manhattan)
+ordenar aristas con MergeSort.sort (estable)
+para cada arista (de la más corta a la más larga):
+    si union(a, b) y el MST no está completo → MST
+    si no → descartada
+extras = las descartadas más cortas (15 %, mínimo 2)
+```
+
+- **Por qué Manhattan:** el pasillo se talla en L (horizontal y luego vertical); su largo real
+  es |dx| + |dy|. Con la Euclidiana, el MST no minimizaba las celdas de pasillo.
+- **Por qué extras:** un árbol tiene un solo camino entre dos salas; con ciclos el jugador puede
+  rodear al monstruo. Se guardan separados: `KruskalResult(sortedEdges, mst, extras)`.
+- **Union-Find:** `find` con path compression y `union` by rank → O(α(n)) ≈ O(1).
+- **Complejidad:** O(E log E) con E = n(n−1)/2.
+- **Merge Sort:** O(n log n) siempre. Es estable, así que los empates conservan el orden y el
+  MST es determinista. **Ya no ordena salas por área** (ese orden no servía para nada).
+
+## 3️⃣ Dijkstra con terreno — `Dijkstra.kt` (Johan Vilca)
+
+- `Dijkstra.run(cost, start, target?)` → `Result(dist, prev, visitOrder)`. Con `target` hace
+  early exit; sin él calcula todas las distancias.
+- Arista u → v con peso `cost[v]` (1, 3 o 5); paredes (0) no se exploran.
+- `pathTo(end)` reconstruye con `prev`; `pathCost` suma el costo de las celdas.
+- **Complejidad:** O((V + E) log V) con min-heap; en el grid E ≤ 4V.
+- **Por qué no BFS:** BFS minimiza pasos; con pesos distintos el camino barato puede tener más
+  pasos (prueba `dijkstra_prefiereElCaminoBaratoAunqueTengaMasPasos`).
+
+### Regla de tiempo (igual para jugador y enemigo)
+
+> Entrar a una celda de costo k gasta k turnos.
+
+- Enemigo (`moveEnemy`): si duerme o está atascado, solo descuenta un turno. Si no, Dijkstra
+  hasta el jugador, avanza una celda y queda atascado `costo − 1` turnos.
+- Jugador (`playTurn`): se mueve y luego el enemigo actúa `costo` veces (lodo 3, agua 5).
+- Por eso **el costo de Dijkstra es exactamente el tiempo**, y el jugador puede aprovechar el
+  terreno: si el monstruo cruza agua, te regala 4 turnos.
+
+### Balance (`placeEnemy`)
+
+```
+holgura(e) = min sobre c en la ruta del jugador ( dE(c) − costo(c) − dP(c) )
+```
+
+- dP = Dijkstra desde el jugador, dE = Dijkstra desde el candidato e.
+- Si holgura + H ≥ 0 (H = turnos dormido), el enemigo nunca llega a una celda de la ruta antes
+  de que el jugador la deje; a la misma velocidad tampoco lo alcanza por detrás → **ganable**.
+- Candidatos: suelo de salas ≠ inicial, **fuera de la ruta**, a ≥ 40 % de la distancia de la
+  salida. Se elige el de mayor holgura y duerme H = max(0, 4 − holgura). El jugador tiene **al
+  menos** 4 turnos de ventaja (exactamente 4 en 434 de 500 mapas; hasta 27).
+- Hay que excluir la ruta: un enemigo dormido *sobre* la ruta te bloquea (el jugador chocaría
+  con él). La prueba lo encontró (semilla 168) y se corrigió.
+- Medido en 500 semillas: el jugador que sigue su ruta gana 500/500; duerme 13 turnos en
+  promedio; en 73 mapas no duerme.
+
+## 4️⃣ Mochila 0/1 — `Knapsack.kt` (Elkin Ramos)
+
+```
+dp[i][w] = dp[i−1][w]                                  si peso_i > w
+         = max(dp[i−1][w], dp[i−1][w−peso_i] + valor_i)   si no
+reconstruir: desde (n, W); si dp[i][w] ≠ dp[i−1][w] → se tomó i, w −= peso_i
+```
+
+- **W fija desde el inicio** (`Knapsack.capacityFor`): W = 3 · peso mediano de los tesoros del
+  mapa (mediana con Merge Sort), y W ≥ el más pesado. Caben unos 3 tesoros. Se ve arriba:
+  recuadros "Peso / W" (por ejemplo, 7 / 15) y "Valor". Medido en 500 mapas: W de 7 a 21. (En una versión anterior W se
+  elegía al llegar a la salida, buscando una W donde fallara el voraz: se sentía forzado y se
+  reemplazó por esta W fija.)
+- **Tesoros** (`placeTreasures`): la ruta óptima (sin 2 primeras celdas ni salida) se parte en
+  k = 4 o 5 tramos y va un tesoro en una celda al azar de cada tramo. Sobre la ruta = no hay
+  desvío = el balance del monstruo no cambia (la prueba de 500 semillas sigue en 500/500).
+  Además, un tesoro por sala lejos de la ruta (> 2 pasos). Peso 2–7, valor 2·peso + (0..8).
+  Nombres únicos. Todo con la semilla.
+- **Llevar o soltar:** al pisar una celda con tesoros, si todo cabe se recoge solo (decisión de
+  jugabilidad: no se interrumpe cuando no hay nada que decidir). Si no cabe, `pending` se llena y
+  `KnapsackSwapDialog` muestra la mochila + lo nuevo con casillas (no deja pasar W). Confirmar
+  llama a `rearrange(keep)`: lo no marcado **queda en el suelo** de esa celda (puede haber varios
+  tesoros por celda) y se puede volver a recoger. "Dejar lo nuevo" = quedarse como estaba.
+  Mientras el diálogo está abierto el D-pad no hace nada: el monstruo no se mueve.
+- **Vistos (`seen`):** el mapa se ve entero, así que "vio" = pasó a ≤ 2 pasos (BFS que no cruza
+  paredes). Es lo que se podía agarrar con un desvío corto.
+- **Al ganar:** `KnapsackResultDialog` con los vistos y la misma W: lo que te llevaste vs. el
+  **óptimo en retrospectiva** (DP) vs. el voraz, y la tabla dp con la reconstrucción resaltada.
+  Mensaje: "tú decidiste sin conocer el futuro; la DP, mirando hacia atrás, encuentra el óptimo".
+  Si tú o el voraz coinciden con el óptimo, se muestra tal cual (no se fuerza que el voraz falle).
+- **Voraz** (`Knapsack.greedy`): ordena por valor/peso (Merge Sort, comparando v₁·w₂ con v₂·w₁
+  para no usar decimales) y mete lo que quepa. Falla en la 0/1: W = 10, Corona (6, 30) y dos
+  Gemas (5, 20) → voraz 30, óptimo 40.
+- **Complejidad:** O(n·W) tiempo y espacio (pseudo-polinomial). Siguiendo la ruta n = 4 o 5 y
+  W ≤ 21: tabla de 48 a 132 celdas. Fuerza bruta O(2ⁿ·n), que solo se usa en las pruebas.
+- **Online y offline:** el jugador resuelve una mochila *online* (decide sin conocer lo que viene);
+  la DP resuelve al final la versión *offline*, con todo lo visto. Por eso el jugador nunca supera
+  a la DP, y la diferencia mide cuánto le costó no conocer el futuro. Guía corta para estudiar esta
+  parte: `docs/GUIA_MOCHILA.md`.
+
+---
+
+## 📱 Pantalla (`MainActivity.kt`)
+
+- **Redibujo:** `terrain` y las posiciones no son estado de Compose. Un contador `version`
+  (`mutableIntStateOf`) se incrementa en cada cambio y el Canvas lo lee: así se redibuja.
+  Antes, al mover al jugador, el Canvas podía no actualizarse. El mapa se genera dentro de
+  `remember` (antes se generaba en un `LaunchedEffect`, después del primer dibujo).
+- **Ver ruta:** 3 usos (`MAX_HINTS`); cada uno dura 5 movimientos (`HINT_TURNS`).
+- **Mensajes:** turnos perdidos en lodo/agua, tesoro recogido o que no cabe, monstruo
+  dormido/atascado. Arriba, siempre: los recuadros "Peso / W" y "Valor".
+- **Modo algoritmo** (`AlgorithmMode.kt`): `AlgorithmTrace.build` arma los pasos (cortes del BSP,
+  salas, aristas de Kruskal con los componentes de Union-Find, extras y visitas de Dijkstra) y
+  `AlgorithmModeView` los anima con un texto que explica cada uno.
+
+---
+
+## 🧪 Pruebas (`AlgoritmosTest.kt`)
+
+| Tema | Qué se comprueba |
+|---|---|
+| BSP | Sin solapes, dentro del mapa, entre 4 y 16 salas (lo que acepta la prueba; en 500 mapas salen 6–12), hojas − 1 cortes, hojas cubren el mapa, reproducible |
+| Merge Sort | Igual al sort de Kotlin, estable |
+| Kruskal | n−1 aristas y conecta; peso igual a fuerza bruta; peso = largo del pasillo en L; con extras sigue conectado y hay ciclo |
+| Dijkstra | Caso con paredes; sin camino; camino barato con más pasos; igual a Bellman-Ford en 60 grids aleatorios |
+| Terreno | El enemigo pierde 4 turnos en el agua; el jugador en lodo da 3 movimientos; hay lodo/agua y el mapa sigue conectado |
+| Salida | Está a la máxima distancia real (contra una referencia) |
+| Balance | 500 semillas: el enemigo empieza lejos y el jugador gana siguiendo su ruta; quieto, pierde |
+| Mochila | DP = fuerza bruta 2ⁿ en 300 casos; tabla a mano; caso donde el voraz falla; W = 3·mediana (≈ 3 tesoros en 200 mapas); DP en retrospectiva = fuerza bruta jugando 200 mapas |
+| Tesoros | 4–5 junto a la ruta en ≥ 90 % de 200 semillas (hoy 200/200) y no caben todos (191/200); reproducibles; se recogen al pisarlos; soltar los deja en el suelo y respeta W |
+| Modo algoritmo | La traza coincide con el generador (cortes, MST, extras, costo) |
+
+```bash
+./gradlew testDebugUnitTest
 ```
 
 ---
 
-## 📄 Archivo 1: `Room.kt` — La habitación
-
-**¿Qué es?** Una data class simple. Guarda las medidas de cada cuarto del mapa.
-
-```
-Room(id=0, x=5, y=3, width=8, height=5)
-
-Significa:
-  - Número de habitación: 0
-  - Empieza en columna 5, fila 3
-  - Mide 8 columnas × 5 filas
-  - Área = 8 × 5 = 40 celdas
-```
-
-**Funciones clave:**
-
-| Función | Qué hace |
-|---------|---------|
-| `area()` | Devuelve `width × height`. Usada por Merge Sort para ordenar. |
-| `centerX()` | Columna del centro de la habitación. Usado para dibujar pasillos. |
-| `centerY()` | Fila del centro de la habitación. Usado para dibujar pasillos. |
-| `distanceTo(other)` | Distancia Euclidiana entre centros. Usada por Kruskal como "peso" de la arista. |
-| `overlaps(other)` | Si dos habitaciones se tocan o superponen. Usada en la generación para evitar solapamientos. |
-
----
-
-## 📄 Archivo 2: `MergeSort.kt` — Algoritmo 1
-
-**¿Para qué sirve en el juego?**
-Ordena las habitaciones de **mayor a menor área** antes de conectarlas. Esto garantiza que:
-- El jugador siempre empieza en la habitación más grande (más cómoda).
-- Kruskal recibe la lista ordenada (ventaja para decidir prioridades).
-
-**¿Cómo funciona paso a paso?**
-
-```
-Lista original (por área):
-  Room0(área=15), Room1(área=40), Room2(área=8), Room3(área=25)
-
-PASO 1 — Dividir hasta tener elementos sueltos:
-  [Room0, Room1]      [Room2, Room3]
-  [Room0] [Room1]     [Room2] [Room3]
-
-PASO 2 — Fusionar (merge) comparando de a dos:
-  [Room0] vs [Room1] → 40 > 15 → [Room1, Room0]
-  [Room2] vs [Room3] → 25 > 8  → [Room3, Room2]
-
-PASO 3 — Fusionar las dos mitades:
-  [Room1(40), Room0(15)] vs [Room3(25), Room2(8)]
-  40 > 25 → Room1
-  25 > 15 → Room3
-  15 > 8  → Room0
-  Queda   → Room2
-
-RESULTADO: [Room1(40), Room3(25), Room0(15), Room2(8)] ✅
-```
-
-**Funciones del archivo:**
-
-| Función | Qué hace |
-|---------|---------|
-| `sortByArea(rooms)` | Punto de entrada. Llama a sí misma recursivamente (divide) y llama a `merge()` (fusiona). |
-| `merge(left, right)` | Fusiona dos listas ya ordenadas comparando elemento a elemento. **Corazón del algoritmo.** |
-| `sortByDistanceToOrigin(rooms)` | Variante alternativa: ordena por cercanía al punto (0,0). |
-
-**Complejidad:**
-- Tiempo: **O(n log n)** siempre (mejor, promedio y peor caso)
-- Espacio: **O(n)** — necesita listas auxiliares temporales
-
----
-
-## 📄 Archivo 3: `Kruskal.kt` — Algoritmo 2
-
-**¿Para qué sirve en el juego?**
-Una vez que las habitaciones están en el mapa, necesita conectarlas con pasillos. El objetivo es:
-- Que **todas las habitaciones sean accesibles** (ninguna queda aislada).
-- Usar la **menor cantidad de pasillos** posible (n-1 pasillos para n habitaciones).
-- Que **no haya ciclos** innecesarios (el mapa se parece a un árbol, no a una red).
-
-Esto se llama **Árbol de Expansión Mínima (MST — Minimum Spanning Tree)**.
-
-**¿Cómo funciona paso a paso?**
-
-```
-Habitaciones: A, B, C, D (ya ordenadas por Merge Sort)
-
-PASO 1 — Generar TODAS las conexiones posibles con sus distancias:
-  A-B: 5     A-C: 12    A-D: 20
-  B-C: 7     B-D: 15    C-D: 6
-
-PASO 2 — Ordenar por distancia (de menor a mayor):
-  A-B: 5    C-D: 6    B-C: 7    A-C: 12    B-D: 15    A-D: 20
-
-PASO 3 — Recorrer en orden. Agregar si NO forma ciclo:
-  A-B: 5  → ✅ Agregar (A y B no estaban conectados)
-  C-D: 6  → ✅ Agregar (C y D no estaban conectados)
-  B-C: 7  → ✅ Agregar (conecta el grupo AB con el grupo CD)
-  A-C: 12 → ❌ SALTAR  (A y C ya están conectados via B)
-  ...
-
-RESULTADO MST: A-B, C-D, B-C  → 3 pasillos para 4 habitaciones (n-1) ✅
-```
-
-**La magia del Union-Find:**
-Para detectar si agregar una arista formaría ciclo se usa **Union-Find** (también llamado Disjoint Set Union):
-
-```
-union(A, B) → A y B ahora en el mismo grupo → devuelve TRUE (se une)
-union(C, D) → C y D ahora en el mismo grupo → devuelve TRUE (se une)
-union(B, C) → une el grupo {A,B} con {C,D}  → devuelve TRUE (se une)
-union(A, C) → A y C ya están en el mismo grupo → devuelve FALSE (ciclo!)
-```
-
-**Optimizaciones del Union-Find incluidas:**
-
-1. **Path Compression** — Al buscar la raíz de un nodo, apunta directamente a la raíz todos los nodos del camino. Futuras búsquedas son casi instantáneas.
-2. **Union by Rank** — Siempre pone el árbol más pequeño debajo del más grande. El árbol nunca se vuelve muy alto.
-
-**Funciones del archivo:**
-
-| Clase/Función | Qué hace |
-|--------------|---------|
-| `UnionFind(size)` | Crea la estructura para detectar ciclos. |
-| `find(x)` | Devuelve la "raíz" del grupo al que pertenece x. Con Path Compression. |
-| `union(x, y)` | Une los grupos de x e y. Devuelve `true` si se pudo (no había ciclo). |
-| `Kruskal.buildCorridors(rooms)` | Punto de entrada. Genera aristas → ordena → aplica Union-Find → devuelve MST. |
-
-**Complejidad:**
-- Tiempo: **O(E log E)** donde E = número de aristas = n×(n-1)/2
-- Con Union-Find optimizado: cada `find()`/`union()` ≈ **O(1)** amortizado
-
----
-
-## 📄 Archivo 4: `Dijkstra.kt` — Algoritmo 3
-
-**¿Para qué sirve en el juego?**
-Tiene dos usos:
-1. **IA del enemigo:** Cada vez que el jugador se mueve, el enemigo calcula la ruta más corta hacia el jugador y avanza un paso.
-2. **Botón de ayuda 💡:** Muestra al jugador el camino óptimo hacia la salida (celdas resaltadas en azul).
-
-**¿Cómo funciona paso a paso?**
-
-```
-Grid (0=libre, 1=pared). Enemigo en E, Jugador en P:
-
-  # # # # # # #
-  # E . . # . #
-  # . # . . . #
-  # . # . # P #
-  # # # # # # #
-
-Dijkstra desde E hacia P:
-
-Inicio: dist[E] = 0, todo lo demás = ∞
-Cola de prioridad (min-heap): [(0, E)]
-
-Turno 1: Saco E (dist=0). Exploro vecinos libres:
-  → abajo (1,1): dist=1  → agrego a cola
-  → derecha (1,2): dist=1 → agrego a cola
-
-Turno 2: Saco (1, abajo). Exploro vecinos:
-  → abajo (2,1): dist=2  ...y así sigue
-
-Resultado: Camino más corto encontrado
-  E → derecha → derecha → abajo → derecha → abajo → P
-  Total: 6 pasos
-```
-
-**¿Por qué PriorityQueue y no array normal?**
-
-| Método | Complejidad | ¿Cuándo usar? |
-|--------|-------------|---------------|
-| Array lineal | O(V²) | Grafos pequeños o muy densos |
-| **PriorityQueue (min-heap)** | **O((V+E) log V)** | **Grafos grandes o dispersos (como nuestro grid)** |
-
-En un grid 2D de 35×22 = 770 nodos, con 4 vecinos cada uno, la PriorityQueue es mucho más rápida.
-
-**Funciones del archivo:**
-
-| Función | Qué hace |
-|---------|---------|
-| `findPath(grid, start, end)` | Calcula el camino completo más corto. Devuelve lista de celdas. |
-| `reconstructPath(prev, start, end)` | Recorre la tabla de predecesores de atrás hacia adelante para armar el camino. |
-| `nextStep(grid, from, to)` | Atajo: devuelve solo la SIGUIENTE celda del camino. El enemigo la usa para moverse 1 paso. |
-
-**Tabla de predecesores (prev):**
-Durante Dijkstra se llena una tabla que para cada celda guarda "¿desde qué celda llegué aquí?". Al terminar, se recorre al revés desde el destino hasta el origen para armar el camino completo.
-
----
-
-## 📄 Archivo 5: `DungeonGenerator.kt` — El Motor
-
-**¿Qué es?** La clase que lo orquesta todo. Es el "cerebro" del juego.
-
-**Variables principales:**
-
-| Variable | Qué guarda |
-|----------|-----------|
-| `grid` | El mapa completo: una matriz 2D de enteros (22 filas × 35 columnas) |
-| `rooms` | Lista de habitaciones (ya ordenadas por Merge Sort) |
-| `corridors` | Lista de pasillos generados por Kruskal |
-| `playerPos` | Fila y columna actual del jugador |
-| `exitPos` | Fila y columna de la salida 🔶 |
-| `enemyPos` | Fila y columna del enemigo 🔴 |
-
-**Valores del grid (cada celda es un número):**
-
-| Número | Significado | Color en pantalla |
-|--------|------------|------------------|
-| `0` = FLOOR | Suelo transitable | Beige/arena |
-| `1` = WALL | Pared (bloqueada) | Azul oscuro |
-| `2` = PLAYER | Posición del jugador | Azul + círculo blanco |
-| `3` = EXIT | Salida de la mazmorra | Naranja |
-| `4` = ENEMY | Posición del enemigo | Rojo + círculo amarillo |
-
-**Función `generate()` — La más importante:**
-
-```kotlin
-fun generate() {
-    // 1. Todo el mapa empieza siendo PARED (1)
-    grid = Array(rows) { IntArray(cols) { WALL } }
-
-    // 2. Crear habitaciones aleatorias sin que se toquen
-    val generatedRooms = generateRooms()
-
-    // 3. MERGE SORT: ordenar de mayor a menor área
-    rooms = MergeSort.sortByArea(generatedRooms)
-
-    // 4. "Tallar" cada habitación en el grid (poner 0s)
-    for (room in rooms) carveRoom(room)
-
-    // 5. KRUSKAL: calcular qué habitaciones conectar
-    corridors = Kruskal.buildCorridors(rooms)
-
-    // 6. "Tallar" los pasillos en el grid (poner 0s en L)
-    for (corridor in corridors) carveCorridor(corridor)
-
-    // 7. Poner jugador en la habitación MÁS GRANDE (rooms[0])
-    // 8. Poner salida en la habitación MÁS LEJANA al jugador
-    // 9. Poner enemigo en la habitación del MEDIO
-}
-```
-
-**Función `carveCorridor()` — Cómo se dibujan los pasillos:**
-
-Los pasillos tienen forma de **L**: primero van horizontal desde la habitación A hasta la columna de B, luego van vertical hasta llegar a B.
-
-```
-Habitación A (centro en fila=5, col=3)
-Habitación B (centro en fila=10, col=12)
-
-Pasillo horizontal: desde col=3 hasta col=12 en fila=5
-  . . . . . . . . . .   ← fila 5
-
-Pasillo vertical: desde fila=5 hasta fila=10 en col=12
-                  |      ← col 12
-                  |
-                  |
-                  |
-                  B
-```
-
-**Función `moveEnemy()` — IA en acción:**
-
-```kotlin
-fun moveEnemy(): Boolean {
-    // 1. Crear copia del grid solo con WALL=1 y LIBRE=0
-    //    (sin los marcadores de jugador/enemigo para que Dijkstra funcione limpio)
-    val pathGrid = ...
-
-    // 2. DIJKSTRA: ¿cuál es el SIGUIENTE PASO hacia el jugador?
-    val next = Dijkstra.nextStep(pathGrid, enemyPos, playerPos)
-
-    // 3. Mover el enemigo una celda
-    enemyPos = next
-
-    // 4. ¿El enemigo llegó a donde está el jugador?
-    return enemyPos == playerPos  // true = GAME OVER
-}
-```
-
----
-
-## 📄 Archivo 6: `MainActivity.kt` — La Pantalla
-
-**¿Qué es?** Todo lo que el usuario ve y toca. Usa Jetpack Compose (el sistema de UI moderno de Android).
-
-**Componentes visuales:**
-
-| Composable | Qué muestra |
-|-----------|------------|
-| `DungeonGameScreen()` | Pantalla completa. Maneja el estado del juego. |
-| `DungeonCanvas()` | Dibuja el mapa celda por celda con colores y círculos. |
-| `DPadButton()` | Botón de dirección (▲▼◀▶). |
-| `LegendItem()` | Un cuadradito de color con su etiqueta (leyenda). |
-
-**Estados del juego (`gameState`):**
-
-```
-"playing" → el juego está activo, el D-Pad funciona
-"won"     → el jugador llegó a la salida → texto verde
-"lost"    → el enemigo atrapó al jugador → texto rojo
-```
-
-**Flujo de un turno (cuando el jugador presiona ▶):**
-
-```
-Usuario presiona ▶
-        │
-        ▼
-onPlayerMove(dRow=0, dCol=1)
-        │
-        ├─ movePlayer(0, 1)
-        │       ├─ Calcula nueva posición (misma fila, columna+1)
-        │       ├─ ¿Es una pared? → NO hace nada, return false
-        │       ├─ ¿Es la salida? → return true (VICTORIA)
-        │       └─ Actualiza grid y playerPos
-        │
-        ├─ ¿won? → gameState = "won", terminar
-        │
-        ├─ moveEnemy()  ← DIJKSTRA aquí
-        │       └─ ¿lost? → gameState = "lost"
-        │
-        └─ ¿showPath activo? → recalcular ruta Dijkstra jugador→salida
-```
-
-**Botón 💡 "Ver ruta (Dijkstra)":**
-Llama a `dungeon.getPathToExit()` que ejecuta Dijkstra desde el jugador hasta la salida. Las celdas del camino se pasan a `DungeonCanvas` como `highlightPath` y se pintan de azul semitransparente.
-
----
-
-## 🔄 Cómo los 3 algoritmos trabajan juntos
-
-```
-MERGE SORT          KRUSKAL             DIJKSTRA
-─────────           ───────             ────────
-Ordena rooms   →    Recibe rooms   →    Recibe el grid
-por área            ordenadas           final con paredes
-                    y genera            y pasillos
-                    los pasillos        y encuentra rutas
-
-Resultado:          Resultado:          Resultado:
-Lista ordenada      n-1 pasillos        Camino más corto
-                    sin ciclos          en tiempo real
-```
-
----
-
-## ⚡ Dónde mejorar el juego (para la exposición)
-
-### Mejora 1 — Dificultad progresiva
-En `DungeonGenerator.kt`, línea de creación del enemigo, agregar más enemigos según el nivel:
-```kotlin
-// Ahora: 1 enemigo fijo
-// Mejorar: numEnemies = level * 2, cada uno con Dijkstra propio
-```
-
-### Mejora 2 — Terrenos con diferentes costos para Dijkstra
-En `Dijkstra.kt`, cambiar `val newDist = dist[curr.row][curr.col] + 1` por:
-```kotlin
-val cost = when (grid[nr][nc]) {
-    LAVA  -> 5   // Lava cuesta 5 pasos
-    MUD   -> 3   // Barro cuesta 3 pasos
-    else  -> 1   // Suelo normal = 1 paso
-}
-val newDist = dist[curr.row][curr.col] + cost
-```
-
-### Mejora 3 — Más pasillos (Kruskal extendido)
-En `Kruskal.kt`, después del MST agregar algunas aristas extra para crear ciclos opcionales (hace el mapa más interesante):
-```kotlin
-// Después del MST, agregar 20% de aristas extras aleatoriamente
-val extras = edges.drop(mst.size).shuffled().take(rooms.size / 5)
-```
-
-### Mejora 4 — Visualización paso a paso de Kruskal
-Mostrar en pantalla cómo Kruskal va agregando pasillos de uno en uno (con delay entre cada uno). Es perfecto para la exposición.
-
----
-
-## 📊 Tabla resumen de algoritmos
-
-| Algoritmo | Dónde en el código | Cuándo se ejecuta | Complejidad |
-|-----------|-------------------|-------------------|-------------|
-| Merge Sort | `MergeSort.kt` → llamado en `DungeonGenerator.generate()` | Una vez al generar el mapa | O(n log n) |
-| Kruskal + Union-Find | `Kruskal.kt` → llamado en `DungeonGenerator.generate()` | Una vez al generar el mapa | O(E log E) |
-| Dijkstra | `Dijkstra.kt` → llamado en `moveEnemy()` y `getPathToExit()` | Cada turno del jugador | O(V log V) |
-
----
-
-## 🗣️ Cómo explicarlo en la exposición (guión rápido)
-
-> **"El juego tiene tres fases que usan los tres algoritmos que aprendimos."**
->
-> **Fase 1 — Generación:**
-> "Cuando el mapa se genera, primero creamos habitaciones al azar. Luego las **ordenamos con Merge Sort** de mayor a menor para saber cuál es la principal. Después **Kruskal** calcula el Árbol de Expansión Mínima — es decir, cómo conectar todas las habitaciones con la menor cantidad de pasillos posibles, garantizando que el mapa sea completamente navegable. Usamos Union-Find con Path Compression para detectar ciclos casi en tiempo constante."
->
-> **Fase 2 — Juego en tiempo real:**
-> "Cada vez que el jugador se mueve, el enemigo ejecuta **Dijkstra** para calcular la ruta más corta hacia el jugador. Usamos una Priority Queue para que sea eficiente. El botón de ayuda también usa Dijkstra pero desde el jugador hacia la salida."
->
-> **Mejoras implementadas:**
-> "En Merge Sort garantizamos O(n log n) siempre. En Kruskal aplicamos Path Compression y Union by Rank que hacen el Union-Find casi O(1). En Dijkstra usamos Early Exit para parar tan pronto lleguemos al destino."
-
----
-
-## 📂 Ruta completa del proyecto
-
-```
-D:\ADA_DungeonAlgorithm_project-Johan\
-  ADA_DungeonAlgorithm_project-Johan\     ← Abrir ESTA carpeta en Android Studio
-    app\src\main\java\com\example\dungeonalgorithm\
-      ├── Room.kt
-      ├── MergeSort.kt
-      ├── Kruskal.kt
-      ├── Dijkstra.kt
-      ├── DungeonGenerator.kt
-      └── MainActivity.kt
-```
-
-> [!IMPORTANT]
-> Al abrir en Android Studio, selecciona la carpeta **interior** `ADA_DungeonAlgorithm_project-Johan\ADA_DungeonAlgorithm_project-Johan` (la que contiene `build.gradle.kts`), no la carpeta exterior.
-
-> [!TIP]
-> Después del Gradle Sync, si hay error de compilación, asegúrate de que el `minSdk = 24` en `app/build.gradle.kts` y tu emulador tiene Android 7.0 o superior.
+## 🗣️ Guion corto para la exposición
+
+1. **Gael (BSP):** "Partimos el mapa en dos, recursivamente, hasta que no cabe otro corte. Cada
+   hoja recibe una sala: por construcción nunca se solapan. O(h)."
+2. **rwciANA (Kruskal):** "Ordenamos los posibles pasillos con Merge Sort por su largo real en L
+   y elegimos el más corto que no forme ciclo, con Union-Find. Después agregamos unos pocos
+   pasillos descartados para que haya rutas alternativas. O(E log E)."
+3. **Johan (Dijkstra):** "El lodo cuesta 3 turnos y el agua 5. El monstruo sigue la ruta de menor
+   costo; BFS no sirve porque minimiza pasos, no costo. También ubicamos la salida y el monstruo
+   con Dijkstra y probamos en 500 mapas que siempre se puede ganar."
+4. **Elkin (Mochila):** "La mochila aguanta W desde el inicio, unos 3 tesoros, y en tu ruta hay 4 o
+   5: tienes que decidir qué soltar sin saber qué viene. Al salir, la DP llena la tabla O(n·W)
+   con todo lo que viste y reconstruye el óptimo en retrospectiva; lo comparamos con lo tuyo y
+   con el voraz por valor/peso, que puede fallar."

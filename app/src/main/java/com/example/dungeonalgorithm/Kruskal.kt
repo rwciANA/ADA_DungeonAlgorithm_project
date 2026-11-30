@@ -9,14 +9,18 @@ package com.example.dungeonalgorithm
  *   TODAS las habitaciones con el mínimo de pasillos,
  *   garantizando que el mapa sea completamente navegable.
  *
+ *   Después del MST se agregan unas pocas aristas EXTRA (las descartadas más
+ *   cortas) para formar ciclos: así hay rutas alternativas y el jugador puede
+ *   rodear al monstruo en vez de quedar atrapado en un árbol sin escapatoria.
+ *
  * Complejidad:
- *   Ordenamiento de aristas: O(E log E)  donde E = n*(n-1)/2
+ *   Ordenamiento de aristas (Merge Sort): O(E log E)  donde E = n*(n-1)/2
  *   Union-Find (con optimizaciones): O(α(n)) ≈ O(1) por operación
  *   Total: O(E log E)
  */
 
-/** Representa un pasillo entre dos habitaciones */
-data class Corridor(val roomA: Room, val roomB: Room, val weight: Double)
+/** Representa un pasillo entre dos habitaciones; weight = largo del pasillo en L (Manhattan) */
+data class Corridor(val roomA: Room, val roomB: Room, val weight: Int)
 
 /**
  * Union-Find (Disjoint Set Union) con dos optimizaciones clave:
@@ -67,22 +71,48 @@ class UnionFind(size: Int) {
     }
 }
 
+/**
+ * Resultado de Kruskal, separado para poder explicarlo y dibujarlo:
+ * @property sortedEdges todas las aristas en el orden en que Kruskal las revisó
+ * @property mst         las n-1 aristas del árbol de expansión mínima
+ * @property extras      aristas descartadas que se agregan después para formar ciclos
+ */
+data class KruskalResult(
+    val sortedEdges: List<Corridor>,
+    val mst: List<Corridor>,
+    val extras: List<Corridor>
+) {
+    val all: List<Corridor> get() = mst + extras
+}
+
 /** Implementación del algoritmo de Kruskal */
 object Kruskal {
 
-    /**
-     * Calcula el MST de las habitaciones.
-     * Recibe una lista de habitaciones YA ORDENADAS (por Merge Sort).
-     * Devuelve la lista de Corredores (pasillos) que forman el MST.
-     */
-    fun buildCorridors(rooms: List<Room>): List<Corridor> {
-        if (rooms.size < 2) return emptyList()
+    /** Fracción de las aristas descartadas que se recuperan para formar ciclos */
+    const val EXTRA_RATIO = 0.15
+    /** Mínimo de aristas extra (si existen descartadas) */
+    const val MIN_EXTRA = 2
 
-        // PASO 1: Generar TODAS las aristas posibles con sus pesos (distancias)
+    /** Solo el MST (n-1 pasillos, sin ciclos). */
+    fun buildCorridors(rooms: List<Room>): List<Corridor> = build(rooms).mst
+
+    /**
+     * Calcula el MST de las habitaciones y además elige las aristas extra:
+     * las ~15 % más cortas de las descartadas (mínimo [MIN_EXTRA] si hay).
+     */
+    fun build(
+        rooms: List<Room>,
+        extraRatio: Double = EXTRA_RATIO,
+        minExtra: Int = MIN_EXTRA
+    ): KruskalResult {
+        if (rooms.size < 2) return KruskalResult(emptyList(), emptyList(), emptyList())
+
+        // PASO 1: Generar TODAS las aristas posibles con su peso = distancia Manhattan
+        // entre centros (lo que mide el pasillo en L que se tallaría)
         val edges = mutableListOf<Corridor>()
         for (i in rooms.indices) {
             for (j in i + 1 until rooms.size) {
-                val weight = rooms[i].distanceTo(rooms[j])
+                val weight = rooms[i].manhattanTo(rooms[j])
                 edges.add(Corridor(rooms[i], rooms[j], weight))
             }
         }
@@ -97,20 +127,27 @@ object Kruskal {
         val roomIndex = rooms.mapIndexed { idx, room -> room.id to idx }.toMap()
 
         val mst = mutableListOf<Corridor>()
+        val discarded = mutableListOf<Corridor>()  // ya quedan ordenadas por peso
 
         for (edge in sortedEdges) {
             val idxA = roomIndex[edge.roomA.id] ?: continue
             val idxB = roomIndex[edge.roomB.id] ?: continue
 
-            if (uf.union(idxA, idxB)) {
+            if (mst.size < rooms.size - 1 && uf.union(idxA, idxB)) {
                 // No forma ciclo → agregar pasillo al MST
                 mst.add(edge)
-
-                // Optimización: si ya tenemos n-1 aristas, terminamos
-                if (mst.size == rooms.size - 1) break
+            } else {
+                // Formaría ciclo (o el árbol ya está completo) → descartada
+                discarded.add(edge)
             }
         }
 
-        return mst
+        // PASO 4: ciclos a propósito. Las descartadas más cortas son pasillos baratos
+        // que crean rutas alternativas sin llenar el mapa de túneles.
+        val numExtra = maxOf(minExtra, Math.round(discarded.size * extraRatio).toInt())
+            .coerceAtMost(discarded.size)
+        val extras = discarded.take(numExtra)
+
+        return KruskalResult(sortedEdges, mst, extras)
     }
 }
