@@ -53,6 +53,7 @@ fun DungeonGameScreen() {
     // Mochila al ganar: "none" → "choose" (checkboxes) → "result" (comparación con la DP)
     var knapsackStage by remember { mutableStateOf("none") }
     var playerSelection by remember { mutableStateOf<KnapsackSelection?>(null) }
+    var algoMode by remember { mutableStateOf(false) }
 
     fun resetGame() {
         dungeon = newDungeon()
@@ -138,104 +139,117 @@ fun DungeonGameScreen() {
 
         Spacer(Modifier.height(8.dp))
 
-        // === CANVAS DEL MAPA ===
-        DungeonCanvas(
-            dungeon = dungeon,
-            version = version,
-            highlightPath = highlightPath,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(horizontal = 4.dp)
-        )
+        if (algoMode) {
+            AlgorithmModeView(
+                dungeon = dungeon,
+                onClose = { algoMode = false },
+                modifier = Modifier.fillMaxWidth().weight(1f)
+            )
+        } else {
+            // === CANVAS DEL MAPA ===
+            DungeonCanvas(
+                dungeon = dungeon,
+                version = version,
+                highlightPath = highlightPath,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 4.dp)
+            )
 
-        Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(8.dp))
 
-        // === LEYENDA === (el número es el costo en turnos de entrar a la celda)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            LegendItem(WALL_COLOR, "Pared")
-            LegendItem(FLOOR_COLOR, "Suelo (1)")
-            LegendItem(MUD_COLOR, "Lodo (3)")
-            LegendItem(WATER_COLOR, "Agua (5)")
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            LegendItem(PLAYER_COLOR, "Jugador")
-            LegendItem(EXIT_COLOR, "Salida")
-            LegendItem(ENEMY_COLOR, "Enemigo")
-            LegendItem(TREASURE_COLOR, "Tesoro")
-            LegendItem(PATH_COLOR, "Ruta")
-        }
+            // === LEYENDA === (el número es el costo en turnos de entrar a la celda)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                LegendItem(WALL_COLOR, "Pared")
+                LegendItem(FLOOR_COLOR, "Suelo (1)")
+                LegendItem(MUD_COLOR, "Lodo (3)")
+                LegendItem(WATER_COLOR, "Agua (5)")
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                LegendItem(PLAYER_COLOR, "Jugador")
+                LegendItem(EXIT_COLOR, "Salida")
+                LegendItem(ENEMY_COLOR, "Enemigo")
+                LegendItem(TREASURE_COLOR, "Tesoro")
+                LegendItem(PATH_COLOR, "Ruta")
+            }
 
-        Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(10.dp))
 
-        // === CONTROLES DE MOVIMIENTO (D-PAD) ===
-        if (gameState == "playing") {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                DPadButton("▲") { onPlayerMove(-1, 0) }
-                Row {
-                    DPadButton("◀") { onPlayerMove(0, -1) }
-                    Spacer(Modifier.width(44.dp))
-                    DPadButton("▶") { onPlayerMove(0, 1) }
+            // === CONTROLES DE MOVIMIENTO (D-PAD) ===
+            if (gameState == "playing") {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    DPadButton("▲") { onPlayerMove(-1, 0) }
+                    Row {
+                        DPadButton("◀") { onPlayerMove(0, -1) }
+                        Spacer(Modifier.width(44.dp))
+                        DPadButton("▶") { onPlayerMove(0, 1) }
+                    }
+                    DPadButton("▼") { onPlayerMove(1, 0) }
                 }
-                DPadButton("▼") { onPlayerMove(1, 0) }
             }
-        }
 
-        Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(8.dp))
 
-        // === MOCHILA (al ganar) ===
-        when (knapsackStage) {
-            "choose" -> KnapsackChoiceDialog(dungeon.collected, dungeon.capacity) { chosen ->
-                val sel = Knapsack.selectionOf(dungeon.collected, chosen)
-                playerSelection = sel
-                val best = Knapsack.solve(dungeon.collected, dungeon.capacity).best.totalValue
-                statusMsg = "¡VICTORIA! 🏆 Te llevaste valor ${sel.totalValue} (óptimo: $best)"
-                knapsackStage = "result"
-            }
-            "result" -> playerSelection?.let { sel ->
-                KnapsackResultDialog(dungeon.collected, dungeon.capacity, sel) { knapsackStage = "none" }
-            }
-        }
-
-        // === BOTONES INFERIORES ===
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (gameState != "playing") {
-                if (playerSelection != null) Button(
-                    onClick = { knapsackStage = "result" },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5050A0))
-                ) { Text("📊 Mochila") }
-                Button(
-                    onClick = { resetGame() },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A7C59))
-                ) { Text("🔄 Nuevo Juego") }
-            } else {
-                // Botón ayuda (Dijkstra visual), limitado a MAX_HINTS usos por partida
-                Button(
-                    onClick = {
-                        hintsLeft--
-                        hintTurns = HINT_TURNS
-                        highlightPath = dungeon.getPathToExit()
-                    },
-                    enabled = hintsLeft > 0 && hintTurns == 0,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5050A0))
-                ) {
-                    Text(
-                        if (hintTurns > 0) "💡 Ruta visible ($hintTurns)"
-                        else "💡 Ver ruta ($hintsLeft/$MAX_HINTS)"
-                    )
+            // === MOCHILA (al ganar) ===
+            when (knapsackStage) {
+                "choose" -> KnapsackChoiceDialog(dungeon.collected, dungeon.capacity) { chosen ->
+                    val sel = Knapsack.selectionOf(dungeon.collected, chosen)
+                    playerSelection = sel
+                    val best = Knapsack.solve(dungeon.collected, dungeon.capacity).best.totalValue
+                    statusMsg = "¡VICTORIA! 🏆 Te llevaste valor ${sel.totalValue} (óptimo: $best)"
+                    knapsackStage = "result"
                 }
+                "result" -> playerSelection?.let { sel ->
+                    KnapsackResultDialog(dungeon.collected, dungeon.capacity, sel) { knapsackStage = "none" }
+                }
+            }
 
-                Button(
-                    onClick = { resetGame() },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5A3A3A))
-                ) { Text("🔄 Nuevo") }
+            // === BOTONES INFERIORES ===
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (gameState != "playing") {
+                    if (playerSelection != null) Button(
+                        onClick = { knapsackStage = "result" },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5050A0))
+                    ) { Text("📊 Mochila") }
+                    Button(
+                        onClick = { resetGame() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A7C59))
+                    ) { Text("🔄 Nuevo Juego") }
+                } else {
+                    // Botón ayuda (Dijkstra visual), limitado a MAX_HINTS usos por partida
+                    Button(
+                        onClick = {
+                            hintsLeft--
+                            hintTurns = HINT_TURNS
+                            highlightPath = dungeon.getPathToExit()
+                        },
+                        enabled = hintsLeft > 0 && hintTurns == 0,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5050A0))
+                    ) {
+                        Text(
+                            if (hintTurns > 0) "💡 Ruta visible ($hintTurns)"
+                            else "💡 Ver ruta ($hintsLeft/$MAX_HINTS)"
+                        )
+                    }
+
+                    Button(
+                        onClick = { resetGame() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5A3A3A))
+                    ) { Text("🔄 Nuevo") }
+                }
+            }
+
+            // Modo algoritmo: repite paso a paso cómo se generó este mapa
+            TextButton(onClick = { algoMode = true }) {
+                Text("🎬 Modo algoritmo (BSP → Kruskal → Dijkstra)", color = Color(0xFFB0B0D0))
             }
         }
 

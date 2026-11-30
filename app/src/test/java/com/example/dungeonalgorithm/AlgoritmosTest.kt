@@ -412,6 +412,25 @@ class AlgoritmosTest {
     }
 
     @Test
+    fun modoAlgoritmo_laTrazaRepiteLoQueHizoElGenerador() {
+        for (seed in 1L..50L) {
+            val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
+            d.generate()
+            val pasos = AlgorithmTrace.build(d)
+            assertEquals(d.bsp.cuts.size, pasos.count { it is AlgoStep.Cut })
+            assertEquals(d.rooms.size, pasos.count { it is AlgoStep.PlaceRoom })
+            val aceptadas = pasos.filterIsInstance<AlgoStep.KruskalEdge>().filter { it.accepted }.map { it.edge }
+            assertEquals(d.kruskal.mst, aceptadas)
+            // al final de Kruskal hay una sola componente
+            val ultima = pasos.filterIsInstance<AlgoStep.KruskalEdge>().last().roots
+            assertTrue(ultima.all { it == ultima[0] })
+            assertEquals(d.kruskal.extras, pasos.filterIsInstance<AlgoStep.ExtraEdge>().map { it.edge })
+            val final = pasos.last() as AlgoStep.FinalPath
+            assertEquals(d.fromPlayer.distTo(d.exitPos), final.cost)
+        }
+    }
+
+    @Test
     fun generador_elEnemigoNoBorraLaSalida() {
         // El jugador se queda quieto y el enemigo avanza hasta atraparlo; la salida no cambia
         for (seed in 1L..200L) {
