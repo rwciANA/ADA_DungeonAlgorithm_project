@@ -45,16 +45,16 @@ fun DungeonGameScreen() {
     var version by remember { mutableIntStateOf(0) }
     var gameState by remember { mutableStateOf("playing") } // "playing", "won", "lost"
     var showPath by remember { mutableStateOf(false) }
-    var statusMsg by remember { mutableStateOf("¡Encuentra la salida! 🗝️") }
+    var statusMsg by remember { mutableStateOf(startMessage(dungeon)) }
     var highlightPath by remember { mutableStateOf(listOf<Cell>()) }
 
     fun resetGame() {
         dungeon = newDungeon()
         version++
+        statusMsg = startMessage(dungeon)
         gameState = "playing"
         showPath = false
         highlightPath = emptyList()
-        statusMsg = "¡Encuentra la salida! 🗝️"
     }
 
     fun onPlayerMove(dRow: Int, dCol: Int) {
@@ -74,6 +74,7 @@ fun DungeonGameScreen() {
             else -> statusMsg = when {
                 turn.turnsSpent == DungeonGenerator.WATER -> "🌊 Agua: perdiste ${turn.turnsSpent} turnos"
                 turn.turnsSpent == DungeonGenerator.MUD -> "🟫 Lodo: perdiste ${turn.turnsSpent} turnos"
+                dungeon.enemySleep > 0 -> "💤 El monstruo despierta en ${dungeon.enemySleep} turnos"
                 dungeon.enemyStuck > 0 -> "El monstruo está atascado (${dungeon.enemyStuck} turnos)"
                 else -> "¡Encuentra la salida! 🗝️"
             }
@@ -204,6 +205,10 @@ val EXIT_COLOR = Color(0xFFFF8000)
 val ENEMY_COLOR = Color(0xFFFF3030)
 val PATH_COLOR = Color(0xFF9CFF57).copy(alpha = 0.55f)
 
+private fun startMessage(d: DungeonGenerator) =
+    if (d.enemySleep > 0) "¡Encuentra la salida! 🗝️ El monstruo despierta en ${d.enemySleep} turnos"
+    else "¡Encuentra la salida! 🗝️ El monstruo ya está despierto"
+
 private fun newDungeon() = DungeonGenerator(cols = 35, rows = 22).apply { generate() }
 
 @Composable
@@ -254,8 +259,9 @@ fun DungeonCanvas(
         }
         drawEntity(dungeon.exitPos, EXIT_COLOR, null)
         drawEntity(dungeon.playerPos, PLAYER_COLOR, Color.White)
-        // Enemigo atascado: punto gris en vez de amarillo
-        drawEntity(dungeon.enemyPos, ENEMY_COLOR, if (dungeon.enemyStuck > 0) Color.Gray else Color(0xFFFFFF00))
+        // Enemigo dormido o atascado: punto gris en vez de amarillo
+        val idle = dungeon.enemySleep > 0 || dungeon.enemyStuck > 0
+        drawEntity(dungeon.enemyPos, ENEMY_COLOR, if (idle) Color.Gray else Color(0xFFFFFF00))
     }
 }
 

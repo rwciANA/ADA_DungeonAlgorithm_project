@@ -35,6 +35,9 @@ class DungeonGenerator(
         const val FLOOR = 1
         const val MUD = 3
         const val WATER = 5
+
+        /** Turnos de ventaja mínimos que se le exigen al jugador al ubicar al enemigo */
+        const val SAFETY_MARGIN = 4
     }
 
     var terrain = Array(rows) { IntArray(cols) { WALL } }
@@ -60,6 +63,18 @@ class DungeonGenerator(
         private set
     /** Dijkstra desde la posición inicial del jugador (distancia real a cada celda) */
     lateinit var fromPlayer: Dijkstra.Result
+        private set
+    /** Ruta de menor costo del jugador a la salida al empezar (la que garantiza la victoria) */
+    var playerRoute = listOf<Cell>()
+        private set
+    /**
+     * Holgura del enemigo: cuántos turnos de ventaja tiene el jugador en el punto más
+     * peligroso de [playerRoute]. Si es >= 0 el enemigo no puede alcanzarlo en esa ruta.
+     */
+    var enemySlack = 0
+        private set
+    /** Turnos que el enemigo duerme al empezar */
+    var enemySleep = 0
         private set
     /** Turnos que el enemigo todavía tiene que esperar (atascado en lodo o agua) */
     var enemyStuck = 0
@@ -102,16 +117,73 @@ class DungeonGenerator(
         exitPos = farthestFloorCell(fromPlayer)
         val farthestRoom = rooms.firstOrNull { it.contains(exitPos) } ?: rooms.last()
 
-        // 7. Colocar enemigo en una habitación intermedia, distinta a la del jugador y la salida
-        val intermedias = rooms.filter { it != startRoom && it != farthestRoom }
-        val enemyRoom = intermedias.getOrNull(intermedias.size / 2)
-        enemyPos = if (enemyRoom != null) {
-            Cell(enemyRoom.centerY(), enemyRoom.centerX())
-        } else {
-            // Solo hay 1 o 2 habitaciones: el enemigo va a una esquina de la sala de salida
-            Cell(farthestRoom.y, farthestRoom.x)
-        }
+        // 7. Colocar al enemigo LEJOS del jugador pero sin que pueda cerrarle el paso
+        //    en su ruta más barata a la salida (así el juego siempre es ganable)
+        playerRoute = fromPlayer.pathTo(exitPos)
+        placeEnemy(startRoom)
         enemyStuck = 0
+    }
+
+    /**
+     * BALANCE: ubica al enemigo y calcula cuántos turnos duerme al empezar.
+     *
+     * Si el jugador sigue su ruta más barata, está en la celda c hasta el turno dP(c)
+     * (costo de Dijkstra desde el jugador). El enemigo, saliendo de e, puede llegar a c
+     * como pronto en el turno dE(c) - costo(c) + 1 (+ los turnos que duerma, H).
+     * Definimos la HOLGURA de e:
+     *        holgura(e) = min sobre c de la ruta ( dE(c) - costo(c) - dP(c) )
+     * Si holgura(e) + H >= 0, el enemigo nunca pisa una celda de la ruta antes de que
+     * el jugador la deje; como los dos van a la misma velocidad, tampoco lo alcanza
+     * por detrás: siguiendo esa ruta el jugador SIEMPRE gana.
+     *
+     * 1. Candidatos: celdas de suelo de salas distintas a la inicial, fuera de la ruta y a
+     *    una distancia real de al menos el 40 % de la de la salida (empieza LEJOS).
+     * 2. Se elige el de mayor holgura (empates al azar con la semilla).
+     * 3. H = max(0, SAFETY_MARGIN - holgura): el enemigo duerme lo justo para que, en el
+     *    punto más ajustado de la ruta, el jugador tenga SAFETY_MARGIN turnos de ventaja.
+     *    Esa ventaja es todo lo que puede "gastar" en tesoros o en meterse al lodo.
+     *
+     * Por qué dormir: la salida es la celda más lejana, así que la ruta cruza casi todo el
+     * mapa y en la mayoría de mapas cualquier sala lejana queda "adelante" del jugador.
+     * Sin ventaja inicial el juego sería imposible en esos mapas.
+     *
+     * Costo: un Dijkstra por candidato → O(K · V log V), K = celdas candidatas.
+     */
+    private fun placeEnemy(startRoom: Room) {
+        val minDist = fromPlayer.distTo(exitPos) * 2 / 5
+        val onRoute = playerRoute.toHashSet()
+        val candidates = ArrayList<Cell>()
+        for (room in rooms) {
+            if (room == startRoom) continue
+            for (r in room.y until room.y + room.height) for (c in room.x until room.x + room.width) {
+                val cell = Cell(r, c)
+                // fuera de la ruta: si el enemigo duerme SOBRE la ruta, el jugador choca con él
+                if (terrain[r][c] == FLOOR && cell !in onRoute && fromPlayer.distTo(cell) >= minDist) candidates.add(cell)
+            }
+        }
+        if (candidates.isEmpty()) {
+            // Mapa mínimo sin celdas lejanas fuera de la ruta: cualquier suelo fuera de la ruta
+            for (r in 0 until rows) for (c in 0 until cols)
+                if (terrain[r][c] == FLOOR && Cell(r, c) !in onRoute) candidates.add(Cell(r, c))
+        }
+        val slacks = candidates.associateWith { slackFrom(it) }
+        val best = slacks.values.max()
+        val ties = candidates.filter { slacks.getValue(it) == best }
+        enemyPos = ties[rng.nextInt(ties.size)]
+        enemySlack = best
+        enemySleep = maxOf(0, SAFETY_MARGIN - best)
+    }
+
+    /** holgura(e) = min sobre la ruta del jugador de dE(c) - costo(c) - dP(c) (ver placeEnemy). */
+    private fun slackFrom(enemy: Cell): Int {
+        val fromEnemy = Dijkstra.run(terrain, enemy)
+        var slack = Int.MAX_VALUE
+        for (c in playerRoute) {
+            val dE = fromEnemy.distTo(c)
+            if (dE == Dijkstra.INF) continue
+            slack = minOf(slack, dE - terrain[c.row][c.col] - fromPlayer.distTo(c))
+        }
+        return slack
     }
 
     /**
@@ -238,6 +310,10 @@ class DungeonGenerator(
      * Devuelve true si el enemigo alcanzó al jugador (game over).
      */
     fun moveEnemy(): Boolean {
+        if (enemySleep > 0) {
+            enemySleep--
+            return false
+        }
         if (enemyStuck > 0) {
             enemyStuck--
             return false
@@ -255,7 +331,7 @@ class DungeonGenerator(
     /** Solo para pruebas: carga un mapa hecho a mano. */
     internal fun loadForTest(map: Array<IntArray>, player: Cell, enemy: Cell, exit: Cell) {
         terrain = Array(rows) { r -> map[r].copyOf() }
-        playerPos = player; enemyPos = enemy; exitPos = exit; enemyStuck = 0
+        playerPos = player; enemyPos = enemy; exitPos = exit; enemyStuck = 0; enemySleep = 0
     }
 
     /**

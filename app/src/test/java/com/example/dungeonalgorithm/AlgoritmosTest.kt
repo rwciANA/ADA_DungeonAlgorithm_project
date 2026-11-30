@@ -290,6 +290,50 @@ class AlgoritmosTest {
     }
 
     @Test
+    fun balance_elEnemigoEmpiezaLejosYElJuegoEsGanable() {
+        // Simulación: en cada semilla el jugador sigue su ruta más barata (la que muestra
+        // "Ver ruta") y el enemigo lo persigue con Dijkstra. Debe ganar siempre.
+        val semillas = 1L..500L
+        var ganadas = 0
+        var sinDormir = 0
+        var dormirTotal = 0
+        for (seed in semillas) {
+            val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
+            d.generate()
+            val dSalida = d.fromPlayer.distTo(d.exitPos)
+            assertTrue("semilla $seed: enemigo cerca", d.fromPlayer.distTo(d.enemyPos) >= dSalida * 2 / 5)
+            // en el punto más ajustado de la ruta el jugador tiene SAFETY_MARGIN turnos de ventaja
+            assertTrue("semilla $seed", d.enemySlack + d.enemySleep >= DungeonGenerator.SAFETY_MARGIN)
+            assertTrue("semilla $seed: enemigo sobre la ruta", d.enemyPos !in d.playerRoute)
+            if (d.enemySleep == 0) sinDormir++
+            dormirTotal += d.enemySleep
+
+            val ruta = d.playerRoute
+            var resultado = DungeonGenerator.MoveResult.MOVED
+            for ((a, b) in ruta.zipWithNext()) {
+                resultado = d.playTurn(b.row - a.row, b.col - a.col).result
+                if (resultado != DungeonGenerator.MoveResult.MOVED) break
+            }
+            assertEquals("semilla $seed", DungeonGenerator.MoveResult.WON, resultado)
+            ganadas++
+        }
+        println("Balance: ganadas $ganadas/${semillas.count()}; el enemigo no duerme en $sinDormir mapas; " +
+            "duerme en promedio ${dormirTotal / semillas.count()} turnos")
+    }
+
+    @Test
+    fun balance_sinMoverseElEnemigoTeAtrapa() {
+        // El enemigo no es decorativo: si el jugador se queda quieto, lo atrapa
+        for (seed in 1L..100L) {
+            val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
+            d.generate()
+            var turnos = 0
+            while (!d.moveEnemy() && turnos < 1000) turnos++
+            assertTrue("semilla $seed", turnos < 1000)
+        }
+    }
+
+    @Test
     fun generador_elEnemigoNoBorraLaSalida() {
         // El jugador se queda quieto y el enemigo avanza hasta atraparlo; la salida no cambia
         for (seed in 1L..200L) {
