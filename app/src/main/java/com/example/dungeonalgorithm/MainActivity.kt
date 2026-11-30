@@ -50,7 +50,7 @@ fun DungeonGameScreen() {
     var hintTurns by remember { mutableIntStateOf(0) }
     var statusMsg by remember { mutableStateOf(startMessage(dungeon)) }
     var highlightPath by remember { mutableStateOf(listOf<Cell>()) }
-    // Mochila al ganar: "none" → "choose" (checkboxes) → "result" (comparación con la DP)
+    // Mochila: "none", "swap" (llevar o soltar, durante la partida) o "result" (al escapar)
     var knapsackStage by remember { mutableStateOf("none") }
     var playerSelection by remember { mutableStateOf<KnapsackSelection?>(null) }
     var algoMode by remember { mutableStateOf(false) }
@@ -68,7 +68,8 @@ fun DungeonGameScreen() {
     }
 
     fun onPlayerMove(dRow: Int, dCol: Int) {
-        if (gameState != "playing") return
+        // Mientras el diálogo de llevar o soltar está abierto el turno no avanza
+        if (gameState != "playing" || knapsackStage == "swap") return
         val turn = dungeon.playTurn(dRow, dCol)
         if (turn.result == DungeonGenerator.MoveResult.BLOCKED) return  // chocar con una pared no gasta el turno
         version++  // algo cambió: hay que redibujar
@@ -76,13 +77,21 @@ fun DungeonGameScreen() {
             DungeonGenerator.MoveResult.WON -> {
                 gameState = "won"
                 statusMsg = "¡VICTORIA! 🏆 Escapaste de la mazmorra"
-                if (dungeon.backpack.isNotEmpty()) knapsackStage = "choose"
+                // La DP en retrospectiva sobre todo lo que vio, con la misma W
+                if (dungeon.seen.isNotEmpty()) {
+                    val sel = Knapsack.selectionOf(dungeon.seen, dungeon.backpack.map { dungeon.seen.indexOf(it) }.sorted())
+                    playerSelection = sel
+                    val best = Knapsack.solve(dungeon.seen, dungeon.capacity).best.totalValue
+                    statusMsg = "¡VICTORIA! 🏆 Te llevaste valor ${sel.totalValue} (óptimo: $best)"
+                    knapsackStage = "result"
+                }
             }
             DungeonGenerator.MoveResult.CAUGHT -> {
                 gameState = "lost"
                 statusMsg = "GAME OVER 💀 El monstruo te atrapó"
             }
             else -> statusMsg = when {
+                turn.mustDecide -> "🎒 ${dungeon.pending.joinToString { it.item.name }} no cabe: decide qué llevar"
                 turn.pickedUp.isNotEmpty() -> "💰 Recogiste " +
                     turn.pickedUp.joinToString(", ") { "${it.name} (peso ${it.weight}, valor ${it.value})" }
                 turn.turnsSpent == DungeonGenerator.WATER -> "🌊 Agua: perdiste ${turn.turnsSpent} turnos"
@@ -92,6 +101,7 @@ fun DungeonGameScreen() {
                 else -> "¡Encuentra la salida! 🗝️"
             }
         }
+        if (turn.mustDecide && gameState == "playing") knapsackStage = "swap"
         // La pista dura HINT_TURNS movimientos (se recalcula en cada uno) y luego se apaga
         if (hintTurns > 0) {
             hintTurns--
@@ -198,17 +208,30 @@ fun DungeonGameScreen() {
 
             Spacer(Modifier.height(8.dp))
 
-            // === MOCHILA (al ganar) ===
+            // === MOCHILA: llevar o soltar (en la partida) y resultado (al escapar) ===
             when (knapsackStage) {
-                "choose" -> KnapsackChoiceDialog(dungeon.backpack, dungeon.capacity) { chosen ->
-                    val sel = Knapsack.selectionOf(dungeon.backpack, chosen)
-                    playerSelection = sel
-                    val best = Knapsack.solve(dungeon.backpack, dungeon.capacity).best.totalValue
-                    statusMsg = "¡VICTORIA! 🏆 Te llevaste valor ${sel.totalValue} (óptimo: $best)"
-                    knapsackStage = "result"
-                }
+                "swap" -> KnapsackSwapDialog(
+                    backpack = dungeon.backpack,
+                    here = dungeon.treasuresHere(),
+                    capacity = dungeon.capacity,
+                    onConfirm = { keep ->
+                        val dropped = (dungeon.backpack + dungeon.treasuresHere()).filter { it !in keep }
+                        if (dungeon.rearrange(keep)) {
+                            version++
+                            statusMsg = if (dropped.isEmpty()) "🎒 Llevas todo lo que había"
+                                else "🎒 Soltaste ${dropped.joinToString { it.name }} (queda en el suelo)"
+                            knapsackStage = "none"
+                        }
+                    },
+                    onLeave = {
+                        dungeon.rearrange(dungeon.backpack)  // lo nuevo se queda en el suelo
+                        version++
+                        statusMsg = "🎒 Lo dejaste en el suelo"
+                        knapsackStage = "none"
+                    }
+                )
                 "result" -> playerSelection?.let { sel ->
-                    KnapsackResultDialog(dungeon.backpack, dungeon.capacity, sel) { knapsackStage = "none" }
+                    KnapsackResultDialog(dungeon.seen, dungeon.capacity, sel) { knapsackStage = "none" }
                 }
             }
 

@@ -17,41 +17,57 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Pantallas de la MOCHILA 0/1 al escapar:
- *  1. [KnapsackChoiceDialog]: el jugador marca qué tesoros se lleva (sin pasar W).
- *  2. [KnapsackResultDialog]: su valor vs. el óptimo de la DP vs. el voraz, y la tabla dp.
+ * Pantallas de la MOCHILA 0/1:
+ *  1. [KnapsackSwapDialog]: al pisar un tesoro que NO cabe, el jugador decide qué soltar
+ *     para que entre, o deja el nuevo en el suelo. Se abre durante la partida.
+ *  2. [KnapsackResultDialog]: al escapar, lo que te llevaste vs. el óptimo en retrospectiva
+ *     de la DP (sobre todo lo que viste) vs. el voraz, y la tabla dp.
  */
 
-/** Paso 1: elegir con checkboxes. No deja marcar un tesoro que haría pasar la capacidad. */
+/**
+ * LLEVAR O SOLTAR. Muestra lo que llevas y lo que hay en esta celda (marcado "nuevo"),
+ * con casillas. Empiezan marcadas las cosas que ya llevas; no deja marcar algo que haría
+ * pasar W. Lo que quede sin marcar se queda en el suelo de esta celda.
+ */
 @Composable
-fun KnapsackChoiceDialog(
-    items: List<KnapsackItem>,
+fun KnapsackSwapDialog(
+    backpack: List<KnapsackItem>,
+    here: List<KnapsackItem>,
     capacity: Int,
-    onConfirm: (List<Int>) -> Unit
+    onConfirm: (List<KnapsackItem>) -> Unit,
+    onLeave: () -> Unit
 ) {
-    var selected by remember(items) { mutableStateOf(setOf<Int>()) }
-    val weight = selected.sumOf { items[it].weight }
-    val value = selected.sumOf { items[it].value }
+    val pool = backpack + here
+    var selected by remember(backpack, here) { mutableStateOf(backpack.toSet()) }
+    val weight = selected.sumOf { it.weight }
+    val value = selected.sumOf { it.value }
 
     AlertDialog(
-        onDismissRequest = {},  // hay que elegir
-        title = { Text("🎒 ¿Qué te llevas?") },
+        onDismissRequest = onLeave,  // tocar fuera = dejar lo nuevo en el suelo
+        title = { Text("🎒 No cabe: ¿llevar o soltar?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("La mochila aguanta W = $capacity. Elige los tesoros que más valen sin pasarte.")
+                Text(
+                    "La mochila aguanta W = $capacity. Marca lo que te llevas; lo que " +
+                        "desmarques se queda en el suelo aquí y puedes volver por ello.",
+                    fontSize = 13.sp
+                )
                 Spacer(Modifier.height(8.dp))
-                items.forEachIndexed { i, item ->
-                    val checked = i in selected
+                pool.forEach { item ->
+                    val checked = item in selected
+                    val isNew = item in here
                     val fits = checked || weight + item.weight <= capacity
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = checked,
                             enabled = fits,
-                            onCheckedChange = { selected = if (it) selected + i else selected - i }
+                            onCheckedChange = { selected = if (it) selected + item else selected - item }
                         )
                         Text(
-                            "${item.name}  ·  peso ${item.weight}  ·  valor ${item.value}",
-                            color = if (fits) Color.Unspecified else Color.Gray
+                            (if (isNew) "🆕 " else "🎒 ") +
+                                "${item.name} · peso ${item.weight} · valor ${item.value}",
+                            color = if (fits) Color.Unspecified else Color.Gray,
+                            fontWeight = if (isNew) FontWeight.Bold else FontWeight.Normal
                         )
                     }
                 }
@@ -60,14 +76,20 @@ fun KnapsackChoiceDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(selected.sorted()) }, enabled = weight <= capacity) {
-                Text("Llevar")
+            Button(onClick = { onConfirm(pool.filter { it in selected }) }, enabled = weight <= capacity) {
+                Text("Confirmar")
             }
+        },
+        dismissButton = {
+            TextButton(onClick = onLeave) { Text("Dejar lo nuevo") }
         }
     )
 }
 
-/** Paso 2: comparar la elección del jugador con la DP (óptimo) y con el voraz. */
+/**
+ * Al escapar: [items] son TODOS los tesoros que el jugador vio o tocó y [player] es lo que
+ * se llevó (índices en [items]). La DP calcula el óptimo en retrospectiva con la misma W.
+ */
 @Composable
 fun KnapsackResultDialog(
     items: List<KnapsackItem>,
@@ -86,13 +108,19 @@ fun KnapsackResultDialog(
         title = { Text("📊 Mochila 0/1") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ResultLine("Tú", player, names(player), Color(0xFF30C0E0))
+                Text(
+                    "Viste ${items.size} tesoros y la mochila aguanta W = $capacity. Tú decidiste " +
+                        "sin conocer el futuro; la DP, mirando hacia atrás, encuentra el óptimo.",
+                    fontSize = 13.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                ResultLine("Tú (lo que te llevaste)", player, names(player), Color(0xFF30C0E0))
                 ResultLine("Óptimo (DP)", dp.best, names(dp.best), Color(0xFF4CAF50))
                 ResultLine("Voraz (valor/peso)", greedy, names(greedy), Color(0xFFFF9800))
                 Spacer(Modifier.height(6.dp))
                 Text(
                     when {
-                        player.totalValue == dp.best.totalValue -> "🏆 ¡Elegiste el óptimo!"
+                        player.totalValue == dp.best.totalValue -> "🏆 ¡Te llevaste el óptimo!"
                         else -> "Te faltaron ${dp.best.totalValue - player.totalValue} de valor para el óptimo."
                     },
                     fontWeight = FontWeight.Bold
