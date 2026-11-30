@@ -126,7 +126,7 @@ fun AlgorithmModeView(dungeon: DungeonGenerator, onClose: () -> Unit, modifier: 
     LaunchedEffect(steps, run) {
         while (shown < steps.size) {
             delay(AlgorithmTrace.delayFor(steps[shown]))
-            shown++
+            shown = minOf(shown + 1, steps.size)  // "Ir al final" pudo adelantarlo durante la pausa
         }
     }
 
@@ -202,7 +202,7 @@ private fun DrawScope.drawTrace(d: DungeonGenerator, steps: List<AlgoStep>, show
     fun topLeft(col: Int, row: Int) = Offset(col * cellW, row * cellH)
     fun center(r: Room) = Offset(r.centerX() * cellW + cellW / 2, r.centerY() * cellH + cellH / 2)
 
-    val visible = steps.subList(0, shown)
+    val visible = steps.subList(0, shown.coerceIn(0, steps.size))
     val dijkstraStarted = visible.any { it is AlgoStep.DijkstraVisit }
 
     // Fondo: paredes; cuando arranca Dijkstra se muestra el terreno real
