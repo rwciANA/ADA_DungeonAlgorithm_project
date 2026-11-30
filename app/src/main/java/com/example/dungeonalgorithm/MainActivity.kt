@@ -144,6 +144,7 @@ fun DungeonGameScreen() {
                 // Etiqueta y valor del monstruo: cuántos turnos faltan para que se mueva
                 val (monsterLabel, monsterText, monsterColor) = when {
                     gameState == "lost" -> Triple("Monstruo", "te atrapó", DungeonColors.Danger)
+                    gameState == "won" -> Triple("Monstruo", "quedó atrás", DungeonColors.Success)
                     dungeon.enemySleep > 0 -> Triple("Despierta en", "${dungeon.enemySleep} turnos", DungeonColors.Success)
                     dungeon.enemyStuck > 0 -> Triple("Atascado", "${dungeon.enemyStuck} turnos", DungeonColors.Gold)
                     else -> Triple("Monstruo", "despierto", DungeonColors.Danger)
@@ -190,6 +191,7 @@ fun DungeonGameScreen() {
                     .weight(1f)
                     .clip(RoundedCornerShape(Dimens.RadiusSmall))
                     .border(Dimens.MapBorder, DungeonColors.Outline, RoundedCornerShape(Dimens.RadiusSmall))
+                    .padding(Dimens.MapBorder)  // el borde no tapa la orilla del mapa
             )
 
             Spacer(Modifier.height(Dimens.S))
