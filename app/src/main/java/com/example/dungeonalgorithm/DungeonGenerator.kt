@@ -82,7 +82,7 @@ class DungeonGenerator(
     /** Tesoros que el jugador ya recogió (en orden) */
     var collected = listOf<KnapsackItem>()
         private set
-    /** Capacidad W de la mochila al escapar */
+    /** Capacidad W de la mochila; 0 mientras se juega, se fija al llegar a la salida */
     var capacity = 0
         private set
     /** Turnos que el enemigo duerme al empezar */
@@ -163,8 +163,8 @@ class DungeonGenerator(
         }
         treasures = placed
         collected = emptyList()
-        // La mochila aguanta un poco menos de la mitad del peso total: hay que elegir
-        capacity = maxOf(1, placed.sumOf { it.item.weight } * 45 / 100)
+        // W se fija al escapar, según lo que se recogió (Knapsack.chooseCapacity)
+        capacity = 0
     }
 
     /**
@@ -352,7 +352,11 @@ class DungeonGenerator(
         if (target == enemyPos) return MoveResult.CAUGHT
 
         playerPos = target
-        return if (playerPos == exitPos) MoveResult.WON else MoveResult.MOVED
+        if (playerPos == exitPos) {
+            capacity = Knapsack.chooseCapacity(collected)
+            return MoveResult.WON
+        }
+        return MoveResult.MOVED
     }
 
     /**

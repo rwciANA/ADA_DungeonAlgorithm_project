@@ -135,8 +135,10 @@ sigue su ruta gana **500/500**. En 73 mapas el monstruo no necesita dormir; en p
 
 ## 4. Mochila 0/1 — Programación dinámica (`Knapsack.kt`)
 
-**Rol:** al escapar, elegir qué tesoros llevar con capacidad W (45 % del peso total de los
-tesoros del mapa).
+**Rol:** al escapar, elegir qué tesoros llevar con capacidad W. W se fija al llegar a la
+salida, entre el 30 % y el 70 % del peso **recogido** (así nunca cabe todo y hay que elegir), y
+dentro de ese rango se prefiere una W donde el voraz no llegue al óptimo, para mostrar por qué
+hace falta la DP (`Knapsack.chooseCapacity`).
 
 ```
 dp[0][w] = 0

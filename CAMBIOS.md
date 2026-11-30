@@ -16,7 +16,7 @@ Este es un resumen corto de qué se corrigió y por qué. El detalle de cada alg
 | 7 | Salida en la sala más lejana **en línea recta** | Salida en la celda más lejana **por el camino real** (Dijkstra) | Una sala "lejana" podía estar a pocos pasos atravesando una pared |
 | 8 | "Ver ruta" ilimitado | **3 usos** por partida, 5 movimientos cada uno, con contador | Si no, el juego se jugaba solo |
 | 9 | El mapa podía no redibujarse al moverse (bug de Compose) | Contador `version` que Compose sí observa | El grid era un arreglo que Compose no ve |
-| 10 | — | **Mochila 0/1 (DP)**: tesoros con peso y valor; al ganar eliges qué llevar y se compara con el óptimo y con el voraz | Cuarta técnica del curso con rol real |
+| 10 | — | **Mochila 0/1 (DP)**: tesoros con peso y valor; al ganar eliges qué llevar y se compara con el óptimo y con el voraz. W se fija al salir según lo recogido, para que nunca quepa todo | Cuarta técnica del curso con rol real |
 | 11 | — | **Modo algoritmo**: animación de BSP, Kruskal (colores de Union-Find), aristas extra y Dijkstra | Para la exposición |
 
 Otros arreglos: el grid ya no mezcla terreno y personajes (antes el monstruo podía tapar la

@@ -99,6 +99,31 @@ object Knapsack {
         return selectionOf(items, chosen)
     }
 
+    /**
+     * Capacidad W de la mochila al escapar, según lo que el jugador recogió.
+     *
+     * Si W fuera mayor o igual al peso recogido, todo cabría y no habría nada que elegir
+     * (el voraz y la DP darían lo mismo siempre). Por eso W va entre el 30 % y el 70 % del
+     * peso recogido, y dentro de ese rango se prefiere una W donde el voraz NO llegue al
+     * óptimo, para que la comparación muestre por qué hace falta la DP. Si no existe
+     * ninguna (pasa con pocos tesoros), se usa la mitad.
+     *
+     * Costo: a lo más ~0,4·P valores de W, cada uno con una DP O(n·W): instantáneo.
+     */
+    fun chooseCapacity(items: List<KnapsackItem>): Int {
+        val total = items.sumOf { it.weight }
+        if (items.size < 2) return total  // con 0 o 1 tesoro no hay decisión posible
+        val lightest = items.minOf { it.weight }
+        val low = maxOf(lightest, total * 30 / 100)
+        val high = maxOf(low, minOf(total - 1, total * 70 / 100))
+        val half = maxOf(low, minOf(high, total / 2))
+        val greedyFails = (low..high).filter { w ->
+            greedy(items, w).totalValue < solve(items, w).best.totalValue
+        }
+        // la W donde falla el voraz más cercana a la mitad; si no hay, la mitad
+        return greedyFails.minByOrNull { kotlin.math.abs(it - half) } ?: half
+    }
+
     fun selectionOf(items: List<KnapsackItem>, indices: List<Int>) = KnapsackSelection(
         indices,
         indices.sumOf { items[it].weight },

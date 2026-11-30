@@ -151,7 +151,7 @@ dp[i][w] = dp[i−1][w]                                  si peso_i > w
 reconstruir: desde (n, W); si dp[i][w] ≠ dp[i−1][w] → se tomó i, w −= peso_i
 ```
 
-- **Tesoros:** uno por sala (menos la inicial), peso 1–7, valor 2–15. W = 45 % del peso total.
+- **Tesoros:** uno por sala (menos la inicial), peso 1–7, valor 2–15. W se fija al escapar: 30–70 % del peso recogido, prefiriendo una W donde el voraz falla.
   Se recogen al pisarlos.
 - **Al ganar:** `KnapsackChoiceDialog` (checkboxes; no deja pasar W) → `KnapsackResultDialog`
   (tu valor vs. óptimo DP vs. voraz, y la tabla dp con la reconstrucción resaltada).

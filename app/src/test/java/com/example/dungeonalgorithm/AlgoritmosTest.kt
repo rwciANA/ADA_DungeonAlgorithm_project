@@ -394,7 +394,7 @@ class AlgoritmosTest {
             val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
             d.generate()
             assertEquals("semilla $seed", d.rooms.size - 1, d.treasures.size)
-            assertTrue(d.capacity in 1 until d.treasures.sumOf { it.item.weight })
+            assertEquals(0, d.capacity)  // W se fija recién al escapar
             val celdas = d.treasures.map { it.cell }
             assertEquals(celdas.size, celdas.toSet().size)
             assertTrue(celdas.none { it == d.exitPos || it == d.enemyPos || it == d.playerPos || d.isWall(it) })
@@ -456,5 +456,28 @@ class AlgoritmosTest {
         assertTrue(pegados())
         assertEquals(DungeonGenerator.MoveResult.CAUGHT,
             d.movePlayer(d.enemyPos.row - d.playerPos.row, d.enemyPos.col - d.playerPos.col))
+    }
+
+    @Test
+    fun mochila_capacidadObligaAElegirYPrefiereDondeFallaElVoraz() {
+        // caso clásico: con W = 4 el voraz toma la corona (30) y pierde contra cáliz + espada (36)
+        val clasico = listOf(KnapsackItem("corona", 3, 30), KnapsackItem("cáliz", 2, 18), KnapsackItem("espada", 2, 18))
+        val w = Knapsack.chooseCapacity(clasico)
+        assertTrue(Knapsack.greedy(clasico, w).totalValue < Knapsack.solve(clasico, w).best.totalValue)
+
+        val rnd = Random(7)
+        repeat(500) {
+            val items = List(rnd.nextInt(2, 9)) { i -> KnapsackItem("t$i", rnd.nextInt(1, 8), rnd.nextInt(2, 16)) }
+            val total = items.sumOf { it.weight }
+            val cap = Knapsack.chooseCapacity(items)
+            assertTrue("no todo cabe", cap < total)
+            assertTrue("algo cabe", items.any { it.weight <= cap })
+            // si en el rango 30–70 % existe una W donde el voraz falla, la elegida debe ser una de esas
+            val low = maxOf(items.minOf { it.weight }, total * 30 / 100)
+            val high = maxOf(low, minOf(total - 1, total * 70 / 100))
+            val existe = (low..high).any { Knapsack.greedy(items, it).totalValue < Knapsack.solve(items, it).best.totalValue }
+            if (existe) assertTrue(Knapsack.greedy(items, cap).totalValue < Knapsack.solve(items, cap).best.totalValue)
+        }
+        assertEquals(5, Knapsack.chooseCapacity(listOf(KnapsackItem("único", 5, 9))))
     }
 }

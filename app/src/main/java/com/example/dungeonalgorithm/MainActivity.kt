@@ -132,7 +132,9 @@ fun DungeonGameScreen() {
         // Mochila: tesoros recogidos y capacidad W
         Text(
             "🎒 ${dungeon.collected.size} tesoros (peso ${dungeon.collected.sumOf { it.weight }}, " +
-                "valor ${dungeon.collected.sumOf { it.value }}) · la mochila aguanta W = ${dungeon.capacity}",
+                "valor ${dungeon.collected.sumOf { it.value }}) · " +
+                if (dungeon.capacity == 0) "W se fija al salir (≈ la mitad de lo que lleves)"
+                else "la mochila aguanta W = ${dungeon.capacity}",
             color = Color(0xFFE0C080),
             fontSize = 12.sp
         )
