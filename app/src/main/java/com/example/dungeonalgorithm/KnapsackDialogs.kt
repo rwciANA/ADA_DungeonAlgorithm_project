@@ -1,20 +1,27 @@
 package com.example.dungeonalgorithm
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.window.DialogProperties
+import com.example.dungeonalgorithm.ui.theme.DungeonColors
+import com.example.dungeonalgorithm.ui.theme.Dimens
 
 /**
  * Pantallas de la MOCHILA 0/1:
@@ -44,45 +51,109 @@ fun KnapsackSwapDialog(
 
     AlertDialog(
         onDismissRequest = onLeave,  // tocar fuera = dejar lo nuevo en el suelo
-        title = { Text("🎒 No cabe: ¿llevar o soltar?") },
+        containerColor = DungeonColors.Surface,
+        title = { Text("No cabe: ¿llevar o soltar?", color = DungeonColors.Gold, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "La mochila aguanta W = $capacity. Marca lo que te llevas; lo que " +
-                        "desmarques se queda en el suelo aquí y puedes volver por ello.",
-                    fontSize = 13.sp
+                    "Marca lo que llevas. Lo que sueltes queda aquí, en el suelo.",
+                    color = DungeonColors.TextMuted, style = MaterialTheme.typography.bodyMedium
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Dimens.M))
+                CapacityBar(weight, capacity, value)
+                Spacer(Modifier.height(Dimens.M))
                 pool.forEach { item ->
                     val checked = item in selected
                     val isNew = item in here
                     val fits = checked || weight + item.weight <= capacity
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Toda la fila se puede tocar (no solo la casilla): blanco de 48 dp o más
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = Dimens.XS / 2)
+                            .clip(RoundedCornerShape(Dimens.RadiusSmall))
+                            .background(if (checked) DungeonColors.SurfaceHigh else DungeonColors.Background)
+                            .border(
+                                Dimens.MapBorder / 2,
+                                if (isNew) DungeonColors.Gold else DungeonColors.Outline,
+                                RoundedCornerShape(Dimens.RadiusSmall)
+                            )
+                            .toggleable(
+                                value = checked,
+                                enabled = fits,
+                                role = Role.Checkbox,
+                                onValueChange = { selected = if (it) selected + item else selected - item }
+                            )
+                            .heightIn(min = Dimens.TouchMin)
+                            .padding(end = Dimens.M),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Checkbox(
-                            checked = checked,
-                            enabled = fits,
-                            onCheckedChange = { selected = if (it) selected + item else selected - item }
+                            checked = checked, onCheckedChange = null, enabled = fits,
+                            modifier = Modifier.padding(horizontal = Dimens.M),
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = DungeonColors.Gold, checkmarkColor = DungeonColors.OnGold,
+                                uncheckedColor = DungeonColors.TextMuted
+                            )
                         )
-                        Text(
-                            (if (isNew) "🆕 " else "🎒 ") +
-                                "${item.name} · peso ${item.weight} · valor ${item.value}",
-                            color = if (fits) Color.Unspecified else Color.Gray,
-                            fontWeight = if (isNew) FontWeight.Bold else FontWeight.Normal
-                        )
+                        Column(Modifier.weight(1f).padding(vertical = Dimens.S)) {
+                            Text(
+                                item.name,
+                                color = if (fits) DungeonColors.Text else DungeonColors.TextDisabled,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                "peso ${item.weight} · valor ${item.value}",
+                                color = if (fits) DungeonColors.TextMuted else DungeonColors.TextDisabled,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        when {
+                            !fits -> Tag("no cabe", DungeonColors.Danger)
+                            isNew -> Tag("nuevo", DungeonColors.Gold)
+                        }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("Peso: $weight / $capacity   Valor: $value", fontWeight = FontWeight.Bold)
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(pool.filter { it in selected }) }, enabled = weight <= capacity) {
-                Text("Confirmar")
-            }
+            DungeonButton("Llevar lo marcado", { onConfirm(pool.filter { it in selected }) },
+                kind = ButtonKind.PRIMARY, enabled = weight <= capacity)
         },
         dismissButton = {
-            TextButton(onClick = onLeave) { Text("Dejar lo nuevo") }
+            DungeonButton("Dejar lo nuevo", onLeave)
         }
+    )
+}
+
+/** Barra de la mochila: cuánto de W está ocupado. */
+@Composable
+private fun CapacityBar(weight: Int, capacity: Int, value: Int) {
+    Column {
+        Row(Modifier.fillMaxWidth()) {
+            Text("Peso $weight / $capacity", color = DungeonColors.Text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text("Valor $value", color = DungeonColors.Gold, style = MaterialTheme.typography.labelLarge)
+        }
+        Spacer(Modifier.height(Dimens.XS))
+        LinearProgressIndicator(
+            progress = { if (capacity == 0) 0f else weight.toFloat() / capacity },
+            modifier = Modifier.fillMaxWidth().height(Dimens.S).clip(RoundedCornerShape(Dimens.XS)),
+            color = DungeonColors.Gold,
+            trackColor = DungeonColors.Background,
+            drawStopIndicator = {}
+        )
+    }
+}
+
+@Composable
+private fun Tag(text: String, color: Color) {
+    Text(
+        text.uppercase(),
+        color = color,
+        style = MaterialTheme.typography.labelSmall,
+        modifier = Modifier
+            .border(Dimens.MapBorder / 2, color, RoundedCornerShape(Dimens.XS))
+            .padding(horizontal = Dimens.S - Dimens.XS / 2, vertical = Dimens.XS / 2)
     )
 }
 
@@ -103,56 +174,82 @@ fun KnapsackResultDialog(
     fun names(sel: KnapsackSelection) =
         if (sel.indices.isEmpty()) "nada" else sel.indices.joinToString(", ") { items[it].name }
 
+    val best = dp.best.totalValue
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("📊 Mochila 0/1") },
+        // Más ancho que un diálogo normal: la tabla dp necesita espacio
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.L),
+        containerColor = DungeonColors.Surface,
+        title = { Text("Mochila 0/1", color = DungeonColors.Gold, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "Viste ${items.size} tesoros y la mochila aguanta W = $capacity. Tú decidiste " +
-                        "sin conocer el futuro; la DP, mirando hacia atrás, encuentra el óptimo.",
-                    fontSize = 13.sp
+                        "sin ver el futuro; la DP mira hacia atrás y encuentra el óptimo.",
+                    color = DungeonColors.TextMuted, style = MaterialTheme.typography.bodyMedium
                 )
-                Spacer(Modifier.height(6.dp))
-                ResultLine("Tú (lo que te llevaste)", player, names(player), Color(0xFF30C0E0))
-                ResultLine("Óptimo (DP)", dp.best, names(dp.best), Color(0xFF4CAF50))
-                ResultLine("Voraz (valor/peso)", greedy, names(greedy), Color(0xFFFF9800))
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(Dimens.M))
+                ResultLine("Tú", player, names(player), DungeonColors.You, best)
+                ResultLine("Óptimo (DP)", dp.best, names(dp.best), DungeonColors.Optimal, best)
+                ResultLine("Voraz (valor/peso)", greedy, names(greedy), DungeonColors.Greedy, best)
+                Spacer(Modifier.height(Dimens.M))
+                val gotBest = player.totalValue == best
                 Text(
-                    when {
-                        player.totalValue == dp.best.totalValue -> "🏆 ¡Te llevaste el óptimo!"
-                        else -> "Te faltaron ${dp.best.totalValue - player.totalValue} de valor para el óptimo."
-                    },
-                    fontWeight = FontWeight.Bold
+                    if (gotBest) "¡Te llevaste el óptimo!"
+                    else "Te faltaron ${best - player.totalValue} de valor para el óptimo.",
+                    color = if (gotBest) DungeonColors.Success else DungeonColors.Gold,
+                    style = MaterialTheme.typography.titleMedium
                 )
-                if (greedy.totalValue < dp.best.totalValue) {
-                    Text(
-                        "Aquí el voraz FALLA: toma primero lo de mejor valor/peso y luego ya no " +
-                            "cabe la mejor combinación (${greedy.totalValue} < ${dp.best.totalValue}).",
-                        fontSize = 13.sp
-                    )
-                } else {
-                    Text(
+                Spacer(Modifier.height(Dimens.XS))
+                Text(
+                    if (greedy.totalValue < best)
+                        "Aquí el voraz falla: toma primero lo de mejor valor/peso y luego ya no " +
+                            "cabe la mejor combinación (${greedy.totalValue} < $best)."
+                    else
                         "Esta vez el voraz acierta, pero no siempre: en la mochila 0/1 no se " +
                             "pueden partir los tesoros y por eso hace falta la DP.",
-                        fontSize = 13.sp
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("Tabla dp[i][w] (O(n·W)); en verde, el camino de la reconstrucción:", fontSize = 12.sp)
-                Spacer(Modifier.height(4.dp))
+                    color = DungeonColors.Text, style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(Dimens.L))
+                Text("Tabla dp[i][w] · O(n·W)", color = DungeonColors.Gold, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "En verde, el camino de la reconstrucción. Desliza para ver toda la tabla.",
+                    color = DungeonColors.TextMuted, style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(Dimens.S))
                 DpTable(items, capacity, dp)
             }
         },
-        confirmButton = { Button(onClick = onClose) { Text("Cerrar") } }
+        confirmButton = { DungeonButton("Cerrar", onClose, kind = ButtonKind.PRIMARY) }
     )
 }
 
+/** Una estrategia: nombre, valor grande, barra contra el óptimo y lo que eligió. */
 @Composable
-private fun ResultLine(label: String, sel: KnapsackSelection, names: String, color: Color) {
-    Column(Modifier.padding(vertical = 3.dp)) {
-        Text("$label: valor ${sel.totalValue} (peso ${sel.totalWeight})", color = color, fontWeight = FontWeight.Bold)
-        Text(names, fontSize = 12.sp)
+private fun ResultLine(label: String, sel: KnapsackSelection, names: String, color: Color, best: Int) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = Dimens.XS)
+            .clip(RoundedCornerShape(Dimens.RadiusSmall))
+            .background(DungeonColors.Background)
+            .height(IntrinsicSize.Min)
+    ) {
+        Box(Modifier.width(Dimens.XS).fillMaxHeight().background(color))
+        Column(Modifier.weight(1f).padding(horizontal = Dimens.M, vertical = Dimens.S)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, color = color, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text("${sel.totalValue}", color = color, fontSize = Dimens.TextNumber, fontWeight = FontWeight.Bold)
+            }
+            LinearProgressIndicator(
+                progress = { if (best == 0) 0f else sel.totalValue.toFloat() / best },
+                modifier = Modifier.fillMaxWidth().padding(vertical = Dimens.XS).height(Dimens.XS)
+                    .clip(RoundedCornerShape(Dimens.XS)),
+                color = color, trackColor = DungeonColors.SurfaceHigh, drawStopIndicator = {}
+            )
+            Text("peso ${sel.totalWeight} · $names", color = DungeonColors.TextMuted, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
@@ -169,17 +266,21 @@ private fun DpTable(items: List<KnapsackItem>, capacity: Int, dp: KnapsackResult
         }
         cells
     }
-    val cellW = 26.dp
-    Column(Modifier.horizontalScroll(rememberScrollState())) {
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(Dimens.RadiusSmall))
+            .border(Dimens.MapBorder / 2, DungeonColors.Outline, RoundedCornerShape(Dimens.RadiusSmall))
+            .horizontalScroll(rememberScrollState())
+    ) {
         Row {
-            TableCell("i \\ w", 70.dp, header = true)
-            for (w in 0..capacity) TableCell("$w", cellW, header = true)
+            TableCell("i \\ w", Dimens.DpLabelW, header = true)
+            for (w in 0..capacity) TableCell("$w", Dimens.DpCellW, header = true)
         }
         for (i in 0..items.size) {
             Row {
-                TableCell(if (i == 0) "0: —" else "$i: ${items[i - 1].name.take(6)}", 70.dp, header = true)
+                TableCell(if (i == 0) "0: —" else "$i: ${items[i - 1].name.take(7)}", Dimens.DpLabelW, header = true)
                 for (w in 0..capacity) {
-                    TableCell("${dp.table[i][w]}", cellW, highlight = (i to w) in trace)
+                    TableCell("${dp.table[i][w]}", Dimens.DpCellW, highlight = (i to w) in trace)
                 }
             }
         }
@@ -187,25 +288,31 @@ private fun DpTable(items: List<KnapsackItem>, capacity: Int, dp: KnapsackResult
 }
 
 @Composable
-private fun TableCell(text: String, width: androidx.compose.ui.unit.Dp, header: Boolean = false, highlight: Boolean = false) {
+private fun TableCell(text: String, width: Dp, header: Boolean = false, highlight: Boolean = false) {
     Box(
         modifier = Modifier
             .width(width)
-            .height(20.dp)
+            .height(Dimens.DpCellH)
             .background(
                 when {
-                    highlight -> Color(0xFF4CAF50).copy(alpha = 0.6f)
-                    header -> Color(0x22888888)
-                    else -> Color.Transparent
+                    highlight -> DungeonColors.DpTrace
+                    header -> DungeonColors.DpHeader
+                    else -> DungeonColors.Background
                 }
-            ),
+            )
+            .border(Dimens.MapBorder / 4, DungeonColors.Surface),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text,
-            fontSize = 10.sp,
+            fontSize = Dimens.TextSmall,
             fontFamily = FontFamily.Monospace,
-            fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = if (header || highlight) FontWeight.Bold else FontWeight.Normal,
+            color = when {
+                highlight -> DungeonColors.Text
+                header -> DungeonColors.Gold
+                else -> DungeonColors.TextMuted
+            },
             textAlign = TextAlign.Center,
             maxLines = 1
         )
