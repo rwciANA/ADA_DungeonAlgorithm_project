@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.dungeonalgorithm.ui.theme.DungeonAlgorithmTheme
+import com.example.dungeonalgorithm.ui.theme.DungeonColors
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -280,16 +281,16 @@ fun DungeonGameScreen() {
     }
 }
 
-// Colores del mapa (los mismos en el canvas y en la leyenda)
-val WALL_COLOR = Color(0xFF2A2A5A)
-val FLOOR_COLOR = Color(0xFFBBB090)
-val MUD_COLOR = Color(0xFF7A5230)
-val WATER_COLOR = Color(0xFF2F6FB0)
-val PLAYER_COLOR = Color(0xFF30C0E0)
-val EXIT_COLOR = Color(0xFFFF8000)
-val ENEMY_COLOR = Color(0xFFFF3030)
-val TREASURE_COLOR = Color(0xFFFFD700)
-val PATH_COLOR = Color(0xFF9CFF57).copy(alpha = 0.55f)
+// Colores del mapa: alias de los tokens del tema (los mismos en el canvas y en la leyenda)
+val WALL_COLOR = DungeonColors.Wall
+val FLOOR_COLOR = DungeonColors.Floor
+val MUD_COLOR = DungeonColors.Mud
+val WATER_COLOR = DungeonColors.Water
+val PLAYER_COLOR = DungeonColors.Player
+val EXIT_COLOR = DungeonColors.Exit
+val ENEMY_COLOR = DungeonColors.Monster
+val TREASURE_COLOR = DungeonColors.Treasure
+val PATH_COLOR = DungeonColors.Path.copy(alpha = 0.55f)
 
 /** Usos de "Ver ruta" por partida y cuántos movimientos dura visible cada uso */
 const val MAX_HINTS = 3
