@@ -424,9 +424,89 @@ class AlgoritmosTest {
         val vecino = Dijkstra.findPath(d.terrain, d.playerPos, t.cell).let { it[it.size - 2] }
         d.loadForTest(d.terrain, vecino, d.enemyPos, d.exitPos)
         val res = d.playTurn(t.cell.row - vecino.row, t.cell.col - vecino.col)
-        assertEquals(t.item, res.treasure)
-        assertEquals(listOf(t.item), d.collected)
+        assertEquals(listOf(t.item), res.pickedUp)  // cabe (W >= el más pesado): se recoge solo
+        assertEquals(listOf(t.item), d.backpack)
         assertTrue(t !in d.treasures)
+        assertTrue(t.item in d.seen)
+    }
+
+    @Test
+    fun tesoros_soltarDejaElTesoroEnElSueloYRespetaW() {
+        // Pasillo: E | pared | J . A B C . . . salida. El enemigo está encerrado (no se mueve).
+        val map = arrayOf(intArrayOf(1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1))
+        val d = DungeonGenerator(cols = 12, rows = 1, seed = 1)
+        d.loadForTest(map, player = Cell(0, 3), enemy = Cell(0, 0), exit = Cell(0, 11))
+        val a = KnapsackItem("A", 4, 10); val b = KnapsackItem("B", 5, 12); val c = KnapsackItem("C", 6, 20)
+        d.loadTreasuresForTest(listOf(Treasure(a, Cell(0, 4)), Treasure(b, Cell(0, 5)), Treasure(c, Cell(0, 6))), w = 10)
+
+        assertEquals(listOf(a), d.playTurn(0, 1).pickedUp)
+        assertEquals(listOf(b), d.playTurn(0, 1).pickedUp)   // 4 + 5 = 9 <= 10
+        val t = d.playTurn(0, 1)                               // C (6) ya no cabe: hay que decidir
+        assertTrue(t.mustDecide)
+        assertEquals(emptyList<KnapsackItem>(), t.pickedUp)
+        assertEquals(listOf(Treasure(c, Cell(0, 6))), d.pending)
+        assertEquals(listOf(a, b), d.backpack)                // mientras decide no cambia nada
+
+        assertTrue("no se puede pasar W", !d.rearrange(listOf(a, b, c)))
+        assertEquals(listOf(a, b), d.backpack)
+        assertTrue(d.rearrange(listOf(a, c)))                  // suelta B para llevar C
+        assertEquals(listOf(a, c), d.backpack)
+        assertTrue(d.backpackWeight() <= d.capacity)
+        assertEquals(listOf(Treasure(b, Cell(0, 6))), d.treasures)  // B quedó en el suelo de esa celda
+        assertTrue(d.pending.isEmpty())
+
+        // Se aleja y vuelve: B sigue ahí y se puede recoger soltando otra cosa
+        d.playTurn(0, 1)
+        assertTrue(d.playTurn(0, -1).mustDecide)
+        assertEquals(listOf(b), d.treasuresHere())
+        assertTrue(d.rearrange(listOf(b, a)))
+        assertEquals(listOf(a, b), d.backpack)
+        assertEquals(listOf(Treasure(c, Cell(0, 6))), d.treasures)
+        // Dejar el nuevo en el suelo = quedarse con lo que se lleva
+        d.playTurn(0, 1); d.playTurn(0, -1)
+        assertTrue(d.rearrange(d.backpack))
+        assertEquals(listOf(a, b), d.backpack)
+        assertEquals(setOf(a, b, c), d.seen.toSet())
+    }
+
+    @Test
+    fun mochila_dpEnRetrospectivaIgualAFuerzaBruta() {
+        // Un jugador simulado sigue su ruta; cuando algo no cabe, elige al azar qué llevar.
+        // Al salir, la DP sobre lo que VIO debe dar el óptimo de fuerza bruta.
+        val azar = Random(3)
+        for (seed in 1L..200L) {
+            val d = DungeonGenerator(cols = 35, rows = 22, seed = seed)
+            d.generate()
+            var res = DungeonGenerator.MoveResult.MOVED
+            for ((p, q) in d.playerRoute.zipWithNext()) {
+                val turno = d.playTurn(q.row - p.row, q.col - p.col)
+                res = turno.result
+                if (res != DungeonGenerator.MoveResult.MOVED) break
+                if (turno.mustDecide) {
+                    val keep = ArrayList<KnapsackItem>()
+                    for (it in (d.backpack + d.treasuresHere()).shuffled(azar))
+                        if (keep.sumOf { k -> k.weight } + it.weight <= d.capacity) keep.add(it)
+                    assertTrue(d.rearrange(keep))
+                }
+                assertTrue("semilla $seed: pasó W", d.backpackWeight() <= d.capacity)
+            }
+            assertEquals("semilla $seed", DungeonGenerator.MoveResult.WON, res)
+
+            val items = d.seen
+            val w = d.capacity
+            assertTrue("semilla $seed: lleva algo que no vio", items.containsAll(d.backpack))
+            var mejor = 0
+            for (mask in 0 until (1 shl items.size)) {
+                var peso = 0; var valor = 0
+                for (i in items.indices) if (mask shr i and 1 == 1) { peso += items[i].weight; valor += items[i].value }
+                if (peso <= w) mejor = maxOf(mejor, valor)
+            }
+            val dp = Knapsack.solve(items, w)
+            assertEquals("semilla $seed", mejor, dp.best.totalValue)
+            assertTrue(dp.best.totalWeight <= w)
+            assertTrue(d.backpack.sumOf { it.value } <= mejor)
+            assertTrue(Knapsack.greedy(items, w).totalValue <= mejor)
+        }
     }
 
     @Test

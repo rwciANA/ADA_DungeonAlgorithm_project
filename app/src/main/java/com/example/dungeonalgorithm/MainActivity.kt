@@ -76,15 +76,15 @@ fun DungeonGameScreen() {
             DungeonGenerator.MoveResult.WON -> {
                 gameState = "won"
                 statusMsg = "¡VICTORIA! 🏆 Escapaste de la mazmorra"
-                if (dungeon.collected.isNotEmpty()) knapsackStage = "choose"
+                if (dungeon.backpack.isNotEmpty()) knapsackStage = "choose"
             }
             DungeonGenerator.MoveResult.CAUGHT -> {
                 gameState = "lost"
                 statusMsg = "GAME OVER 💀 El monstruo te atrapó"
             }
             else -> statusMsg = when {
-                turn.treasure != null ->
-                    "💰 ${turn.treasure.name} (peso ${turn.treasure.weight}, valor ${turn.treasure.value})"
+                turn.pickedUp.isNotEmpty() -> "💰 Recogiste " +
+                    turn.pickedUp.joinToString(", ") { "${it.name} (peso ${it.weight}, valor ${it.value})" }
                 turn.turnsSpent == DungeonGenerator.WATER -> "🌊 Agua: perdiste ${turn.turnsSpent} turnos"
                 turn.turnsSpent == DungeonGenerator.MUD -> "🟫 Lodo: perdiste ${turn.turnsSpent} turnos"
                 dungeon.enemySleep > 0 -> "💤 El monstruo despierta en ${dungeon.enemySleep} turnos"
@@ -131,8 +131,8 @@ fun DungeonGameScreen() {
 
         // Mochila: tesoros recogidos y capacidad W
         Text(
-            "🎒 peso ${dungeon.collected.sumOf { it.weight }}/${dungeon.capacity} · " +
-                "valor ${dungeon.collected.sumOf { it.value }}",
+            "🎒 peso ${dungeon.backpack.sumOf { it.weight }}/${dungeon.capacity} · " +
+                "valor ${dungeon.backpack.sumOf { it.value }}",
             color = Color(0xFFE0C080),
             fontSize = 12.sp
         )
@@ -200,15 +200,15 @@ fun DungeonGameScreen() {
 
             // === MOCHILA (al ganar) ===
             when (knapsackStage) {
-                "choose" -> KnapsackChoiceDialog(dungeon.collected, dungeon.capacity) { chosen ->
-                    val sel = Knapsack.selectionOf(dungeon.collected, chosen)
+                "choose" -> KnapsackChoiceDialog(dungeon.backpack, dungeon.capacity) { chosen ->
+                    val sel = Knapsack.selectionOf(dungeon.backpack, chosen)
                     playerSelection = sel
-                    val best = Knapsack.solve(dungeon.collected, dungeon.capacity).best.totalValue
+                    val best = Knapsack.solve(dungeon.backpack, dungeon.capacity).best.totalValue
                     statusMsg = "¡VICTORIA! 🏆 Te llevaste valor ${sel.totalValue} (óptimo: $best)"
                     knapsackStage = "result"
                 }
                 "result" -> playerSelection?.let { sel ->
-                    KnapsackResultDialog(dungeon.collected, dungeon.capacity, sel) { knapsackStage = "none" }
+                    KnapsackResultDialog(dungeon.backpack, dungeon.capacity, sel) { knapsackStage = "none" }
                 }
             }
 

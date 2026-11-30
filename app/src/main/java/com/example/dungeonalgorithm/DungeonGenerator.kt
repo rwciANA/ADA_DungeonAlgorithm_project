@@ -42,6 +42,9 @@ class DungeonGenerator(
         /** Turnos de ventaja mínimos que se le exigen al jugador al ubicar al enemigo */
         const val SAFETY_MARGIN = 4
 
+        /** A cuántos pasos (o menos) tiene que pasar el jugador de un tesoro para "verlo" */
+        const val SEEN_RADIUS = 2
+
         /** Cuántos tesoros van sobre la ruta óptima del jugador (al azar entre los dos) */
         const val ROUTE_TREASURES_MIN = 4
         const val ROUTE_TREASURES_MAX = 5
@@ -80,11 +83,25 @@ class DungeonGenerator(
      */
     var enemySlack = 0
         private set
-    /** Tesoros que todavía están en el mapa */
+    /** Tesoros en el suelo: los del mapa y los que el jugador soltó (puede haber varios por celda) */
     var treasures = listOf<Treasure>()
         private set
-    /** Tesoros que el jugador ya recogió (en orden) */
-    var collected = listOf<KnapsackItem>()
+    /** Lo que el jugador lleva en la mochila. Siempre pesa <= [capacity]. */
+    var backpack = listOf<KnapsackItem>()
+        private set
+    /**
+     * Tesoros que el jugador VIO o TOCÓ, en el orden en que los encontró. El mapa se ve
+     * completo, así que "ver" un tesoro significa pasar a SEEN_RADIUS pasos o menos de él
+     * (lo que se podía agarrar con un desvío corto). Sobre esta lista la DP calcula el
+     * óptimo en retrospectiva al salir.
+     */
+    var seen = listOf<KnapsackItem>()
+        private set
+    /**
+     * Tesoros de la celda actual que NO cupieron al pisarla: mientras no esté vacía, la
+     * pantalla muestra el diálogo "llevar o soltar" y el turno no avanza.
+     */
+    var pending = listOf<Treasure>()
         private set
     /** Capacidad W de la mochila: fija desde el inicio (3 · peso mediano, ver Knapsack.capacityFor) */
     var capacity = 0
@@ -204,7 +221,10 @@ class DungeonGenerator(
             placed.add(Treasure(newItem(), free[rng.nextInt(free.size)]))
         }
         treasures = placed
-        collected = emptyList()
+        backpack = emptyList()
+        pending = emptyList()
+        seen = emptyList()
+        markSeen()  // los que ya están al lado del jugador al empezar
         // W fija desde el inicio: que quepan unos 3 tesoros típicos del mapa
         capacity = Knapsack.capacityFor(placed.map { it.item })
     }
@@ -357,31 +377,97 @@ class DungeonGenerator(
     /** Resultado de intentar mover al jugador una celda. */
     enum class MoveResult { BLOCKED, MOVED, WON, CAUGHT }
 
-    /** Resultado de un turno completo: qué pasó y cuántos turnos costó el paso del jugador. */
-    data class TurnResult(val result: MoveResult, val turnsSpent: Int = 0, val treasure: KnapsackItem? = null)
+    /**
+     * Resultado de un turno completo: qué pasó, cuántos turnos costó el paso del jugador,
+     * qué tesoros se recogieron solos (cabían) y si hay tesoros que no cupieron ([pending]).
+     */
+    data class TurnResult(
+        val result: MoveResult,
+        val turnsSpent: Int = 0,
+        val pickedUp: List<KnapsackItem> = emptyList(),
+        val mustDecide: Boolean = false
+    )
 
     /**
      * Un turno completo: el jugador intenta moverse y, si entró a una celda de costo k,
      * el enemigo actúa k veces (el jugador "gastó" k turnos cruzando ese terreno).
      */
     fun playTurn(dRow: Int, dCol: Int): TurnResult {
+        pending = emptyList()  // si había un diálogo sin responder, lo que no cupo queda en el suelo
         val moved = movePlayer(dRow, dCol)
         if (moved != MoveResult.MOVED) return TurnResult(moved, if (moved == MoveResult.WON) 1 else 0)
-        val treasure = pickUpTreasure()
+        val picked = pickUpTreasures()
 
+        // El paso cuesta lo mismo con o sin tesoro: el diálogo de llevar o soltar se abre
+        // DESPUÉS y no gasta turnos (el monstruo no se mueve mientras el jugador decide).
         val turns = terrain[playerPos.row][playerPos.col]
         repeat(turns) {
-            if (moveEnemy()) return TurnResult(MoveResult.CAUGHT, turns, treasure)
+            if (moveEnemy()) {
+                pending = emptyList()
+                return TurnResult(MoveResult.CAUGHT, turns, picked)
+            }
         }
-        return TurnResult(MoveResult.MOVED, turns, treasure)
+        return TurnResult(MoveResult.MOVED, turns, picked, pending.isNotEmpty())
     }
 
-    /** Si hay un tesoro donde está el jugador, lo recoge. */
-    private fun pickUpTreasure(): KnapsackItem? {
-        val t = treasures.firstOrNull { it.cell == playerPos } ?: return null
-        treasures = treasures - t
-        collected = collected + t.item
-        return t.item
+    /** Peso que lleva el jugador ahora. */
+    fun backpackWeight() = backpack.sumOf { it.weight }
+
+    /**
+     * Al pisar una celda con tesoros: si TODOS caben en lo que queda de W se recogen solos
+     * (no hay nada que decidir); si no, quedan en [pending] para el diálogo.
+     */
+    private fun pickUpTreasures(): List<KnapsackItem> {
+        val here = treasures.filter { it.cell == playerPos }
+        if (here.isEmpty()) return emptyList()
+        if (backpackWeight() + here.sumOf { it.item.weight } <= capacity) {
+            treasures = treasures - here.toSet()
+            backpack = backpack + here.map { it.item }
+            return here.map { it.item }
+        }
+        pending = here
+        return emptyList()
+    }
+
+    /**
+     * LLEVAR O SOLTAR: el jugador eligió [keep] entre lo que lleva y los tesoros de la celda
+     * donde está. Lo elegido queda en la mochila y TODO lo demás queda en el suelo de esta
+     * celda (se puede volver a recoger después). Si [keep] pesa más que W no cambia nada y
+     * devuelve false.
+     */
+    fun rearrange(keep: List<KnapsackItem>): Boolean {
+        val here = treasures.filter { it.cell == playerPos }
+        val pool = backpack + here.map { it.item }
+        require(keep.all { it in pool }) { "solo se puede llevar lo que se tiene o lo que hay aquí" }
+        if (keep.sumOf { it.weight } > capacity) return false
+        val keepSet = keep.toSet()
+        treasures = treasures - here.toSet() + pool.filter { it !in keepSet }.map { Treasure(it, playerPos) }
+        backpack = pool.filter { it in keepSet }
+        pending = emptyList()
+        return true
+    }
+
+    /** Tesoros a la mano: los de la celda del jugador (para el diálogo de llevar o soltar). */
+    fun treasuresHere(): List<KnapsackItem> = treasures.filter { it.cell == playerPos }.map { it.item }
+
+    /**
+     * Marca como vistos los tesoros a SEEN_RADIUS pasos o menos del jugador (BFS corto que
+     * no atraviesa paredes: un tesoro al otro lado de un muro no cuenta).
+     */
+    private fun markSeen() {
+        val reach = HashSet<Cell>()
+        var frontier = listOf(playerPos)
+        reach.add(playerPos)
+        repeat(SEEN_RADIUS) {
+            val next = ArrayList<Cell>()
+            for (c in frontier) for ((dr, dc) in listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)) {
+                val n = Cell(c.row + dr, c.col + dc)
+                if (n.row in 0 until rows && n.col in 0 until cols && !isWall(n) && reach.add(n)) next.add(n)
+            }
+            frontier = next
+        }
+        val nuevos = treasures.filter { it.cell in reach && it.item !in seen }.map { it.item }
+        if (nuevos.isNotEmpty()) seen = seen + nuevos
     }
 
     /** Mueve al jugador si la celda destino es transitable. */
@@ -394,6 +480,7 @@ class DungeonGenerator(
         if (target == enemyPos) return MoveResult.CAUGHT
 
         playerPos = target
+        markSeen()
         if (playerPos == exitPos) return MoveResult.WON
         return MoveResult.MOVED
     }
@@ -427,6 +514,12 @@ class DungeonGenerator(
     internal fun loadForTest(map: Array<IntArray>, player: Cell, enemy: Cell, exit: Cell) {
         terrain = Array(rows) { r -> map[r].copyOf() }
         playerPos = player; enemyPos = enemy; exitPos = exit; enemyStuck = 0; enemySleep = 0
+    }
+
+    /** Solo para pruebas: pone tesoros a mano, con la mochila vacía y capacidad [w]. */
+    internal fun loadTreasuresForTest(list: List<Treasure>, w: Int) {
+        treasures = list; capacity = w; backpack = emptyList(); seen = emptyList(); pending = emptyList()
+        markSeen()
     }
 
     /**
