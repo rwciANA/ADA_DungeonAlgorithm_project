@@ -261,6 +261,61 @@ class AlgoritmosTest {
         assertTrue(conLodo > 180 && conAgua > 150)
     }
 
+    // ---------------- MOCHILA 0/1 ----------------
+
+    @Test
+    fun mochila_dpIgualAFuerzaBruta() {
+        val rng = Random(21)
+        repeat(300) {
+            val n = rng.nextInt(0, 11)
+            val items = List(n) { KnapsackItem("t$it", rng.nextInt(1, 10), rng.nextInt(0, 20)) }
+            val cap = rng.nextInt(0, 30)
+            // Fuerza bruta: probar los 2^n subconjuntos
+            var mejor = 0
+            for (mask in 0 until (1 shl n)) {
+                var peso = 0; var valor = 0
+                for (i in 0 until n) if (mask shr i and 1 == 1) { peso += items[i].weight; valor += items[i].value }
+                if (peso <= cap) mejor = maxOf(mejor, valor)
+            }
+            val dp = Knapsack.solve(items, cap)
+            assertEquals(mejor, dp.table[n][cap])
+            // la selección reconstruida es válida y vale el óptimo
+            assertEquals(mejor, dp.best.totalValue)
+            assertTrue(dp.best.totalWeight <= cap)
+            assertEquals(dp.best.indices.size, dp.best.indices.toSet().size)
+            // el voraz nunca pasa la capacidad y nunca supera al óptimo
+            val g = Knapsack.greedy(items, cap)
+            assertTrue(g.totalWeight <= cap && g.totalValue <= mejor)
+        }
+    }
+
+    @Test
+    fun mochila_elVorazFalla() {
+        // W = 10. Por valor/peso el voraz toma la corona (5.0) y ya no cabe otra cosa: 30.
+        // Lo óptimo son las dos gemas: 20 + 20 = 40.
+        val items = listOf(
+            KnapsackItem("Corona", 6, 30),
+            KnapsackItem("Gema", 5, 20),
+            KnapsackItem("Gema", 5, 20),
+        )
+        val g = Knapsack.greedy(items, 10)
+        val dp = Knapsack.solve(items, 10)
+        assertEquals(listOf(0), g.indices)
+        assertEquals(30, g.totalValue)
+        assertEquals(listOf(1, 2), dp.best.indices)
+        assertEquals(40, dp.best.totalValue)
+    }
+
+    @Test
+    fun mochila_tablaClasica() {
+        val items = listOf(KnapsackItem("a", 1, 1), KnapsackItem("b", 3, 4), KnapsackItem("c", 4, 5), KnapsackItem("d", 5, 7))
+        val t = Knapsack.buildTable(items, 7)
+        assertEquals(listOf(0, 1, 1, 4, 5, 5, 5, 5), t[2].toList())
+        assertEquals(listOf(0, 1, 1, 4, 5, 6, 6, 9), t[3].toList())
+        assertEquals(listOf(0, 1, 1, 4, 5, 7, 8, 9), t[4].toList())
+        assertEquals(9, Knapsack.solve(items, 7).best.totalValue)  // b + c
+    }
+
     // ---------------- GENERADOR ----------------
 
     @Test
